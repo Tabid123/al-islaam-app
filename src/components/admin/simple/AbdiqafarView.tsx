@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
-import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime } from './shared';
+import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
 import { CheckCircle, RotateCcw, ChevronDown, CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -73,7 +73,7 @@ const StatusBadge = ({ status }: { status: string }) => {
     status === 'processing' ? 'bg-blue-500 text-white' : 'bg-gray-400 text-white';
   const label = status === 'delivered' ? 'Successfully' : status === 'failed' ? 'Failed' :
     status === 'timeout' ? 'Timeout' : status === 'pending' ? 'Pending' :
-    status === 'processing' ? 'Processing' : status;
+    status === 'processing' ? 'Processing' : formatVerificationStatus(status);
   return <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${colors}`}>{label}</span>;
 };
 
@@ -541,12 +541,12 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                                     dq.status === 'completed' ? 'bg-green-500 text-white' :
                                     dq.status === 'failed' || dq.status === 'timeout' ? 'bg-red-500 text-white' :
                                     'bg-yellow-400 text-yellow-900'
-                                  }`}>{dq.status}</span>
+                                  }`>{formatVerificationStatus(dq.status)}</span>
                                 </div>
                                 {dq.provider_response ? (
-                                  <span>"{dq.provider_response}"</span>
+                                  <span>"{formatDeliveryMessage(dq.provider_response)}"</span>
                                 ) : (
-                                  <span className="italic text-gray-400">Jawaab lama helin</span>
+                                  <span className="italic text-gray-400">{dq.status === 'verification_required' ? 'Shirkadda wax jawaab ah lagama helin. Hubi in xirmadu gaartay macaamiilka.' : 'Jawaab lama helin'}</span>
                                 )}
                               </div>
                             ))}
@@ -572,7 +572,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                         setRetryPackageId(order.package_id || '');
                         setConfirmAction({ kind: 'retry', order });
                       }} className="flex items-center gap-1 px-2 py-1 bg-orange-500 text-white rounded text-[10px] font-bold">
-                        <RotateCcw className="w-3 h-3" /> {isSo ? 'Dib u Dir' : 'Retry'}
+                        <RotateCcw className="w-3 h-3" /> {isSo || displayStatus === 'verification_required' ? 'Dib u Dir' : 'Retry'}
                       </button>
                     </div>
                   </>
