@@ -7,7 +7,7 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import {
   StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent,
   ActionBtn, LazyFallback, EmptyState, useOrderActions,
-  formatPhone, formatDate, formatTime,
+  formatPhone, formatDate, formatTime, formatVerificationStatus,
   Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, User, CreditCard, RotateCcw, ChevronDown, Code, Pencil, Send,
 } from './shared';
 import { ArrowLeft } from 'lucide-react';
@@ -38,7 +38,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="font-bold text-sm">${Number(item.selling_price).toFixed(2)}</span>
-          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor}`}>{item.delivery_status || item.status}</span>
+          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor}`}>{formatVerificationStatus(item.delivery_status || item.status)}</span>
           {item.payment_source && <span className={`text-[8px] px-1 py-0.5 rounded font-bold ${
             item.payment_source === 'ussd_online' ? 'bg-blue-100 text-blue-700' :
             item.payment_source === 'sms_offline' ? 'bg-orange-100 text-orange-700' :
