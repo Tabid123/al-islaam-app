@@ -135,12 +135,12 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <button onClick={() => navigateDate(-1)} className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center"><ArrowLeft className="w-4 h-4" /></button>
+        <button onClick={() => navigateDate(-1)} className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center"><ArrowLeft className="w-4 h-4" /></button>
         <div className="flex-1 flex items-center gap-2 bg-white dark:bg-gray-800 rounded-lg px-3 py-2 border">
           <Calendar className="w-4 h-4 text-gray-400" />
           <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="flex-1 bg-transparent text-sm font-medium outline-none" />
         </div>
-        <button onClick={() => navigateDate(1)} className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center rotate-180"><ArrowLeft className="w-4 h-4" /></button>
+        <button onClick={() => navigateDate(1)} className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center rotate-180"><ArrowLeft className="w-4 h-4" /></button>
         {!isToday && <button onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])} className="text-xs px-2 py-1.5 bg-purple-600 text-white rounded-lg font-medium">{isSo ? 'Maanta' : 'Today'}</button>}
       </div>
       <StatCardsRow cards={[
