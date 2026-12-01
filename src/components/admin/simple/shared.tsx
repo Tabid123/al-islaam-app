@@ -86,6 +86,13 @@ export const SearchInput = ({ value, onChange, placeholder }: { value: string; o
   </div>
 );
 
+// Display-only translations: retain the original carrier response and status in storage.
+export const formatVerificationStatus = (status: string) => status === 'verification_required' ? 'Xaqiijin ayaa loo baahan yahay' : status;
+export const formatDeliveryMessage = (message: string) => {
+  const normalized = message.trim().replace(/^["“”]+|["“”]+$/g, '').trim();
+  return /^no accounts found for this subscriber[.!]?$/i.test(normalized) ? 'Lambarkan wax akoon ah looma helin.' : message;
+};
+
 // ========== INVOICE ROW ==========
 export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; label: string; value: string; color: string }) => (
   <div className="flex items-center gap-2 py-1.5 border-b border-dashed border-purple-100 dark:border-purple-900/30 last:border-0">
@@ -122,13 +129,13 @@ export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
           <div className="text-[10px] text-rose-600 font-medium mb-0.5">
             📡 {isSo ? 'Jawaabta Shirkadda' : 'Provider Response'} · {matched.providerName}
           </div>
-          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{matched.text}</p>
+          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{formatDeliveryMessage(matched.text)}</p>
         </div>
       )}
       {notes && (
         <div className="mt-2 p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg border border-yellow-200 dark:border-yellow-800">
           <div className="text-[10px] text-yellow-600 font-medium mb-0.5">📝 {isSo ? 'Qoraalka' : 'Notes'}</div>
-          <p className="text-xs text-yellow-700 dark:text-yellow-300 italic">{notes}</p>
+          <p className="text-xs text-yellow-700 dark:text-yellow-300 italic">{formatDeliveryMessage(notes)}</p>
         </div>
       )}
       {actions && <div className="flex items-center gap-2 mt-3 pt-2 border-t border-purple-100 dark:border-purple-900/30">{actions}</div>}
