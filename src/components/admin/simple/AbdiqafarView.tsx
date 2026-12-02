@@ -541,7 +541,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                                     dq.status === 'completed' ? 'bg-green-500 text-white' :
                                     dq.status === 'failed' || dq.status === 'timeout' ? 'bg-red-500 text-white' :
                                     'bg-yellow-400 text-yellow-900'
-                                  }`>{formatVerificationStatus(dq.status)}</span>
+                                  }`}>{formatVerificationStatus(dq.status)}</span>
                                 </div>
                                 {dq.provider_response ? (
                                   <span>"{formatDeliveryMessage(dq.provider_response)}"</span>
