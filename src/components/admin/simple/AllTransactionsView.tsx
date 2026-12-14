@@ -84,7 +84,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="font-bold text-sm">${'$'}{Number(r.amount).toFixed(2)}</span>
+                <span className="font-bold text-sm">${Number(r.amount).toFixed(2)}</span>
                 <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor(s)}`}>{formatVerificationStatus(s)}</span>
                 <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${expanded?'rotate-180':''}`} />
               </div>
