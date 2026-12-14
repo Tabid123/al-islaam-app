@@ -67,9 +67,8 @@ const OrderHistory = () => {
         toast({ title: 'Xaqiijin ayaa loo baahan yahay', description: 'Fadlan la xiriir maamulka si dalabkaaga loo hubiyo.', variant: 'destructive' });
         return;
       }
-      const { data, error } = await (supabase as any).rpc('retry_failed_order', {
-        p_order_id: fixOrder.id,
-        p_new_receiver_phone: clean,
+      const { data, error } = await supabase.functions.invoke('customer-retry', {
+        body: { order_id: fixOrder.id, receiver_phone: clean },
       });
       if (error) throw error;
       // Only a durable queue acknowledgement is success. The legacy Boolean
