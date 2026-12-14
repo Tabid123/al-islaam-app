@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 export type ReceiptPeriod = 'today' | 'week' | 'month' | 'year';
 export type ReceiptRow = {
   id: string; tx_id: string | null; status: string | null; amount: number;
-  sender_phone?: string; receiver_sim?: string | null; created_at: string | null;
+  sender_phone?: string; receiver_sim?: string | null; created_at: string | null; paymentProvider?: string;
   sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
   order: { id?: string; status: string | null; delivery_status: string | null;
     receiver_phone?: string; package_name?: string; provider?: { provider_name: string } | null } | null;
@@ -63,6 +63,19 @@ export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, de
     const page = (data || []) as unknown as ReceiptRow[];
     rows.push(...page);
     if (page.length < size) break;
+  }
+  if (details && rows.length) {
+    const { data: providers } = await supabase.from('payment_providers_config').select('provider_name,payment_number');
+    const phoneKey = (value: string | null | undefined) => {
+      const digits = (value || '').replace(/\\D/g, '');
+      return digits.length >= 9 ? digits.slice(-9) : '';
+    };
+    for (const row of rows) {
+      const sim = (row.receiver_sim || '').trim();
+      const key = phoneKey(sim);
+      const provider = providers?.find(p => (key && phoneKey(p.payment_number) === key) || p.provider_name.toLowerCase() === sim.toLowerCase());
+      if (provider) row.paymentProvider = provider.provider_name;
+    }
   }
   return rows;
 }
