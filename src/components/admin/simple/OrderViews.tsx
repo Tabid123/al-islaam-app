@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import {
   StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent,
-  ActionBtn, LazyFallback, EmptyState, useOrderActions,
+  recordAdminRetry, ActionBtn, LazyFallback, EmptyState, useOrderActions,
   formatPhone, formatDate, formatTime, formatVerificationStatus,
   Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, User, CreditCard, RotateCcw, ChevronDown, Code, Pencil, Send,
 } from './shared';
@@ -57,7 +57,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
       </button>
       {isExpanded && (
         <InvoiceAccordionContent
-          isSo={isSo} id={item.id} notes={item.delivery_notes}
+          isSo={isSo} id={item.id} orderId={item.id} notes={item.delivery_notes}
           rows={[
             { icon: Package, label: isSo ? 'Package' : 'Package', value: item.package_name, color: 'text-purple-500' },
             { icon: Hash, label: 'Data', value: item.data_amount, color: 'text-cyan-500' },
@@ -276,6 +276,7 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
       .update({ scheduled_for: null, status: 'paid', delivery_status: 'pending', delivered_at: null })
       .eq('id', id);
     if (error) { toast.error(isSo ? 'Khalad' : 'Failed'); return; }
+    await recordAdminRetry(id, isSo);
     toast.success(isSo ? 'Dib ayaa loo diray' : 'Resent');
     loadOrders();
   };
@@ -356,7 +357,7 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
                 </button>
                 {isExpanded && (
                   <InvoiceAccordionContent
-                    isSo={isSo} id={item.id} notes={item.delivery_notes}
+                    isSo={isSo} id={item.id} orderId={item.id} notes={item.delivery_notes}
                     rows={[
                       { icon: Calendar, label: isSo ? 'Waqtiga la qorsheeyay' : 'Scheduled for', value: when ? `${formatDate(when.toISOString())} ${formatTime(when.toISOString())}` : '-', color: 'text-indigo-500' },
                       { icon: Package, label: 'Package', value: item.package_name, color: 'text-purple-500' },
