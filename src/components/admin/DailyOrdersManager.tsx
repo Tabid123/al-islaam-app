@@ -1,3 +1,4 @@
+import { FailedOrderCompleteButton } from './simple/shared';
 // @ts-nocheck
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -509,6 +510,7 @@ export const DailyOrdersManager = () => {
                           {actionLoading === order.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
                         </Button>
                       )}
+                      <FailedOrderCompleteButton orderId={order.id} deliveryStatus={order.delivery_status} orderStatus={order.status} isSo={language === 'so'} onChanged={() => void loadOrders()} />
                       {(isPending || isFailed) && (
                         <Button
                           variant="ghost" size="icon" className="h-8 w-8 text-red-600"
