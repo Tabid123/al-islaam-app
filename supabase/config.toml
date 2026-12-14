@@ -1,1 +1,4 @@
 project_id = "iwdtpouuxbzqhcqhujfv"
+
+[functions.confirm-somtel-sms]
+verify_jwt = true
