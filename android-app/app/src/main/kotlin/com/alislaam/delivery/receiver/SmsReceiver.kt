@@ -67,8 +67,16 @@ class SmsReceiver : BroadcastReceiver() {
                     
                     Log.d(TAG, "Received on SIM slot: $simSlot, detected provider: $receiverSim")
                     
-                    // Parse payment information
-                    val paymentInfo = parsePaymentSms(messageBody, senderPhone, receiverSim)
+                    // Outgoing Somtel proof is never a customer payment.
+                    val isSomtelProof = com.alislaam.delivery.worker.SomtelConfirmationWorker.isCarrierConfirmation(senderPhone, messageBody)
+                    if (isSomtelProof) {
+                        // No default SIM slot: inbox recovery will retry if the broadcast has no subscription.
+                        val subscription = intent.getIntExtra("subscription", -1)
+                        com.alislaam.delivery.worker.SomtelConfirmationWorker.slotForSubscription(context, subscription)?.let { slot ->
+                            com.alislaam.delivery.worker.SomtelConfirmationWorker.enqueue(context, senderPhone, messageBody, smsTimestamp, slot)
+                        }
+                    }
+                    val paymentInfo = if (isSomtelProof) null else parsePaymentSms(messageBody, senderPhone, receiverSim)
                     
                     // ✅ Detect EVC Plus / E-Voucher SMS and log to sms_logs table
                     val bodyLower = messageBody.lowercase()
@@ -79,7 +87,7 @@ class SmsReceiver : BroadcastReceiver() {
                                         bodyLower.contains("e-voucher") || bodyLower.contains("xirmo") || 
                                         bodyLower.contains("xirmada") || bodyLower.contains("dhammays")
                     
-                    if (isEvcSms || isEvoucherSms) {
+                    if (!isSomtelProof && (isEvcSms || isEvoucherSms)) {
                         val txType = if (isEvoucherSms) "evoucher" else "evc_plus"
                         val smsType = when {
                             bodyLower.contains("ka heshay") || bodyLower.contains("received from") || 

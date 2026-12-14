@@ -144,6 +144,9 @@ class UssdDialerService : Service() {
         
         apiClient = DeliveryApiClient()
         database = DeliveryDatabase.getInstance(this)
+        serviceScope.launch(Dispatchers.IO) {
+            com.alislaam.delivery.worker.SomtelConfirmationWorker.scanRecentInbox(this@UssdDialerService)
+        }
         
         // Schedule heartbeat alarm (5-min exact alarm that survives Doze mode)
         HeartbeatAlarmReceiver.schedule(this)
@@ -456,7 +459,7 @@ class UssdDialerService : Service() {
                 // First, process any already-pending items (catch up)
                 processPendingBulkSms()
                 
-                val wsUrl = "wss://ruulpufuvxcdbslegcvc.supabase.co/realtime/v1/websocket?apikey=${apiClient.getAnonKey()}&vsn=1.0.0"
+                val wsUrl = "wss://iwdtpouuxbzqhcqhujfv.supabase.co/realtime/v1/websocket?apikey=${apiClient.getAnonKey()}&vsn=1.0.0"
                 val request = Request.Builder().url(wsUrl).build()
                 
                 val connected = CompletableDeferred<Boolean>()
@@ -930,6 +933,13 @@ class UssdDialerService : Service() {
                         // Mark as processed FIRST to prevent duplicates
                         markSmsAsProcessed(uniqueKey)
                         
+                        // Separate outgoing proof from incoming payments.
+                        if (com.alislaam.delivery.worker.SomtelConfirmationWorker.isCarrierConfirmation(address, body)) {
+                            com.alislaam.delivery.worker.SomtelConfirmationWorker.slotForSubscription(this, subscriptionId)?.let { slot ->
+                                com.alislaam.delivery.worker.SomtelConfirmationWorker.enqueue(this, address, body, date, slot)
+                            }
+                            continue
+                        }
                         // Parse and process
                         val receiverSim = getSimNameBySubscriptionId(subscriptionId)
                         val paymentInfo = parsePaymentSms(body, address, receiverSim)
@@ -1378,6 +1388,9 @@ class UssdDialerService : Service() {
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE_TIME)
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT)
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT_TIME)
+                .remove(UssdAccessibilityService.KEY_ACTIVE_QUEUE_ID)
+                .remove(UssdAccessibilityService.KEY_RESPONSE_QUEUE_ID)
+                .remove(UssdAccessibilityService.KEY_FINAL_QUEUE_ID)
                 .putString("current_receiver", job.phoneNumber)
                 .putString("current_amount", "")
                 .apply()
@@ -1651,7 +1664,7 @@ class UssdDialerService : Service() {
             val task = DeliveryTask(
                 id = order.id,
                 orderId = order.orderId,
-                providerName = provider,
+                providerName = order.provider.ifEmpty { provider },
                 ussdCode = order.ussdCode,
                 receiverPhone = order.receiverPhone,
                 packageCode = order.packageCode,
@@ -1686,6 +1699,9 @@ class UssdDialerService : Service() {
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE_TIME)
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT)
                 .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT_TIME)
+                .putString(UssdAccessibilityService.KEY_ACTIVE_QUEUE_ID, order.id)
+                .remove(UssdAccessibilityService.KEY_RESPONSE_QUEUE_ID)
+                .remove(UssdAccessibilityService.KEY_FINAL_QUEUE_ID)
                 .putString("current_pin_code", pinToUse)
                 .putString("current_receiver", order.receiverPhone)
                 .putString("current_amount", order.packageCode ?: "")
@@ -1731,7 +1747,7 @@ class UssdDialerService : Service() {
             
             if (success) {
                 // Get the captured USSD response from AccessibilityService
-                var ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870)
+                var ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870, queueId = order.id, extended = orderProvider.equals("somtel", ignoreCase = true))
                 var providerResponse = ussdResponse ?: ""
                 
                 android.util.Log.d("UssdDialer", "📝 Captured USSD response: ${ussdResponse?.take(100) ?: "none"}")
@@ -1756,7 +1772,7 @@ class UssdDialerService : Service() {
                 if (responseText.isEmpty()) {
                     android.util.Log.d("UssdDialer", "⏳ No USSD response yet - waiting extra 5s for late callback...")
                     delay(5000)
-                    ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870)
+                    ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870, queueId = order.id, extended = orderProvider.equals("somtel", ignoreCase = true))
                     providerResponse = ussdResponse ?: ""
                     responseText = providerResponse.lowercase()
                     hasSuccess = successKeywords.any { responseText.contains(it) }
@@ -1768,7 +1784,11 @@ class UssdDialerService : Service() {
                 
                 // ===== SMS DEDUCTION FALLBACK =====
                 // If still no response, scan inbox for matching deduction SMS (ugu shubtay)
-                if (responseText.isEmpty()) {
+                if (responseText.isEmpty() && orderProvider.equals("somtel", ignoreCase = true)) {
+                    // Somtel confirmations require the exact carrier/device/SIM/order proof;
+                    // the durable worker and server matcher handle this instead of the loose legacy inbox scan.
+                    com.alislaam.delivery.worker.SomtelConfirmationWorker.scanRecentInbox(this)
+                } else if (responseText.isEmpty()) {
                     val deductionSms = findRecentDeductionSms(order.receiverPhone, order.simSlot)
                     if (deductionSms != null) {
                         android.util.Log.d("UssdDialer", "✅ Found deduction SMS - reclassifying timeout as success: ${deductionSms.take(100)}")
@@ -2003,7 +2023,7 @@ class UssdDialerService : Service() {
      * Waits up to 2 seconds with retries for response to be captured
      * Only returns response if captured within last 30 seconds
      */
-    private suspend fun getLastUssdResponse(preferFinalResult: Boolean = false): String? {
+    private suspend fun getLastUssdResponse(preferFinalResult: Boolean = false, queueId: String? = null, extended: Boolean = false): String? {
         try {
             val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
             
@@ -2011,12 +2031,15 @@ class UssdDialerService : Service() {
             android.util.Log.d("UssdDialer", "⏳ Waiting 1s for USSD response capture...")
             delay(1000)
             
-            // Retry up to 3 times with 500ms delay
-            repeat(3) { attempt ->
+            // Somtel can deliver a late response after the initial dialog closes.
+            val polls = if (extended) 10 else 3
+            val interval = if (extended) 1000L else 500L
+            repeat(polls) { attempt ->
                 val finalResult = prefs.getString(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT, null)
                 val finalResultTime = prefs.getLong(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT_TIME, 0)
                 val finalResultAgeMs = System.currentTimeMillis() - finalResultTime
-                if (finalResultAgeMs < 30000 && !finalResult.isNullOrBlank()) {
+                if (finalResultAgeMs in 0..30000 && !finalResult.isNullOrBlank() &&
+                    (queueId == null || prefs.getString(UssdAccessibilityService.KEY_FINAL_QUEUE_ID, null) == queueId)) {
                     android.util.Log.d("UssdDialer", "📥 Retrieved FINAL carrier result (age: ${finalResultAgeMs}ms, attempt: ${attempt+1})")
                     android.util.Log.d("UssdDialer", "📝 Final result content: ${finalResult.take(150)}")
                     prefs.edit()
@@ -2032,9 +2055,9 @@ class UssdDialerService : Service() {
                 // prompt as the provider result. If no dedicated final result exists yet,
                 // keep waiting and let the caller use its SMS fallback instead.
                 if (preferFinalResult) {
-                    if (attempt < 2) {
-                        android.util.Log.d("UssdDialer", "⏳ Final carrier result not ready, retrying in 500ms")
-                        delay(500)
+                    if (attempt < polls - 1) {
+                        android.util.Log.d("UssdDialer", "⏳ Final carrier result not ready, retrying")
+                        delay(interval)
                     }
                     return@repeat
                 }
@@ -2044,7 +2067,8 @@ class UssdDialerService : Service() {
                 
                 // Only use response if it was captured within the last 30 seconds
                 val ageMs = System.currentTimeMillis() - responseTime
-                if (ageMs < 30000 && !response.isNullOrBlank()) {
+                if (ageMs in 0..30000 && !response.isNullOrBlank() &&
+                    (queueId == null || prefs.getString(UssdAccessibilityService.KEY_RESPONSE_QUEUE_ID, null) == queueId)) {
                     android.util.Log.d("UssdDialer", "📥 Retrieved USSD response (age: ${ageMs}ms, attempt: ${attempt+1})")
                     android.util.Log.d("UssdDialer", "📝 Response content: ${response.take(150)}")
                     
@@ -2057,9 +2081,9 @@ class UssdDialerService : Service() {
                     return response
                 }
                 
-                if (attempt < 2) {
-                    android.util.Log.d("UssdDialer", "⏳ No response yet, retrying in 500ms (attempt ${attempt+1}/3)")
-                    delay(500)
+                if (attempt < polls - 1) {
+                    android.util.Log.d("UssdDialer", "⏳ No response yet, retrying (attempt ${attempt+1}/$polls)")
+                    delay(interval)
                 }
             }
             
@@ -2272,6 +2296,7 @@ class UssdDialerService : Service() {
         val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE, response)
+            .putString(UssdAccessibilityService.KEY_RESPONSE_QUEUE_ID, prefs.getString(UssdAccessibilityService.KEY_ACTIVE_QUEUE_ID, null))
             .putLong(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE_TIME, System.currentTimeMillis())
             .apply()
     }
