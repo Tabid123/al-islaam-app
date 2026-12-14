@@ -12,6 +12,7 @@ import { showBannerAd, hideBannerAd } from '@/services/admob';
 import { generateInvoiceImage } from '@/utils/invoiceGenerator';
 import { downloadBlobInBrowser } from '@/utils/downloadFile';
 import { fetchCustomerOrders, getCustomerPhones, normalizeSomaliPhone, watchCustomerOrders } from '@/lib/customerOrders';
+import { getOrderRetryToken } from '@/lib/orderRetryToken';
 
 // Helper function to get invoice image - uses cached URL if available, otherwise generates on-demand
 const getInvoiceBlob = async (order: any): Promise<Blob> => {
@@ -43,23 +44,16 @@ const OrderHistory = () => {
   const [fixOrder, setFixOrder] = useState<any>(null);
   const [fixPhone, setFixPhone] = useState('');
   const [fixSubmitting, setFixSubmitting] = useState(false);
-  const [fixOtp, setFixOtp] = useState('');
-  const [fixOtpPhone, setFixOtpPhone] = useState('');
-  const [fixOtpSentAt, setFixOtpSentAt] = useState(0);
   const [reorderLoading, setReorderLoading] = useState(false);
 
   const openFixModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation();
     setFixOrder(item);
     setFixPhone(item.receiverPhone || '');
-    setFixOtp('');
-    setFixOtpPhone('');
-    setFixOtpSentAt(0);
   };
 
   const submitFix = async () => {
-    if (!fixOrder) return;
-    if (fixSubmitting) return;
+    if (!fixOrder || fixSubmitting) return;
     const clean = normalizeSomaliPhone(fixPhone);
     if (!/^\d{9}$/.test(clean)) {
       toast({ title: 'Khalad', description: 'Lambar sax ah geli', variant: 'destructive' });
@@ -67,57 +61,24 @@ const OrderHistory = () => {
     }
     setFixSubmitting(true);
     try {
-      // A locally stored phone or displayed verification code is not proof of ownership.
-      const payer = normalizeSomaliPhone(fixOrder.senderPhone);
-      if (!/^\d{9}$/.test(payer) || !getCustomerPhones().includes(payer)) {
-        toast({ title: 'Khalad', description: 'Lambarka lacagta bixiyey lama helin. La xiriir maamulka.', variant: 'destructive' });
+      const token = getOrderRetryToken(fixOrder.id);
+      if (!token) {
+        toast({ title: 'La xiriir maamulka', description: 'Dalabkan aqoonsigiisa qalabkan lama hayo. Lacag kale ha bixin.', variant: 'destructive' });
         return;
-      }
-      const phone = '+252' + payer;
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user?.phone_confirmed_at || normalizeSomaliPhone(user.phone) !== payer) {
-        if (fixOtpPhone !== phone) {
-          const { error } = await supabase.auth.signInWithOtp({ phone });
-          if (error) {
-            toast({ title: 'Khalad', description: 'SMS-ka xaqiijinta lama diri karin. La xiriir maamulka.', variant: 'destructive' });
-            return;
-          }
-          setFixOtpPhone(phone);
-          setFixOtpSentAt(Date.now());
-          toast({ title: 'Code ayaa laguu diray', description: 'Geli code-ka SMS-ka lambarka lacagta bixiyey.' });
-          return;
-        }
-        if (!/^\d{6}$/.test(fixOtp)) {
-          toast({ title: 'Khalad', description: 'Geli code-ka 6-da lambar ah.', variant: 'destructive' });
-          return;
-        }
-        const { data: verified, error } = await supabase.auth.verifyOtp({ phone, token: fixOtp, type: 'sms' });
-        if (error || !verified.user?.phone_confirmed_at || normalizeSomaliPhone(verified.user.phone) !== payer) {
-          toast({ title: 'Khalad', description: 'Code-ka sax ma aha ama wuu dhacay.', variant: 'destructive' });
-          return;
-        }
       }
       const { data, error } = await supabase.functions.invoke('customer-retry', {
-        body: { order_id: fixOrder.id, receiver_phone: clean },
+        body: { order_id: fixOrder.id, receiver_phone: clean, retry_token: token },
       });
-      if (error) throw error;
-      // Only a durable queue acknowledgement is success. The legacy Boolean
-      // result merely confirms an order update, not that a delivery is queued.
-      const result = data as { success?: boolean; queued?: boolean; message?: string; queue_id?: string } | boolean | null;
-      if (result === true) {
-        toast({ title: 'Xaqiijin ayaa loo baahan yahay', description: 'Dalabka waa la cusboonaysiiyey, balse dirista lama xaqiijin. La xiriir maamulka.', variant: 'destructive' });
-        return;
-      }
-      if (typeof result !== 'object' || !result?.success || !result.queued || !result.queue_id) {
-        toast({ title: 'Khalad', description: typeof result === 'object' && result?.message || 'Dalabka lama gelin safka dirista.', variant: 'destructive' });
+      if (error || !data?.success || !data?.queued || !data?.queue_id) {
+        toast({ title: 'Khalad', description: data?.message || 'Dalabka lama gelin safka dirista. La xiriir maamulka.', variant: 'destructive' });
         return;
       }
       toast({ title: '✅ Waa la dirayaa', description: 'Dalabkaaga waxaa la geliyey safka dirista' });
       setFixOrder(null);
       setFixPhone('');
       setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
-    } catch (err: any) {
-      toast({ title: 'Khalad', description: err.message || 'Ma suurogal ah', variant: 'destructive' });
+    } catch {
+      toast({ title: 'Khalad', description: 'Dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
     } finally {
       setFixSubmitting(false);
     }
@@ -650,35 +611,11 @@ const OrderHistory = () => {
               autoFocus
             />
 
-            {fixOtpPhone && (
-              <div className="mt-3">
-                <label className="text-xs font-medium text-foreground">Code-ka SMS</label>
-                <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={fixOtp} onChange={e => setFixOtp(e.target.value.replace(/\D/g, '').slice(0,6))}
-                  className="mt-1 w-full px-3 py-2.5 rounded-lg border border-input bg-background text-foreground text-base outline-none focus:ring-2 focus:ring-primary/30" />
-                <button type="button" className="mt-2 text-xs text-muted-foreground" disabled={fixSubmitting}
-                  onClick={async () => {
-                    if (Date.now() - fixOtpSentAt < 60000) {
-                      toast({ title:'Fadlan sug',description:'Code cusub codso 60 ilbiriqsi kadib.' });
-                      return;
-                    }
-                    setFixSubmitting(true);
-                    try {
-                      const { error } = await supabase.auth.signInWithOtp({ phone: fixOtpPhone });
-                      if (error) throw error;
-                      setFixOtpSentAt(Date.now()); setFixOtp('');
-                      toast({ title:'Code cusub ayaa laguu diray' });
-                    } catch {
-                      toast({ title:'Khalad',description:'SMS-ka lama diri karin.',variant:'destructive' });
-                    } finally { setFixSubmitting(false); }
-                  }}>Code cusub soo codso</button>
-              </div>
-            )}
             <div className="flex gap-2 mt-5">
               <Button
                 variant="outline"
                 className="flex-1"
-                onClick={() => { setFixOrder(null); setFixPhone(''); setFixOtp(''); setFixOtpPhone(''); }}
+                onClick={() => { setFixOrder(null); setFixPhone(''); }}
                 disabled={fixSubmitting}
               >
                 Jooji
