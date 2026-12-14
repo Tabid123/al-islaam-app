@@ -67,7 +67,7 @@ export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, de
   if (details && rows.length) {
     const { data: providers } = await supabase.from('payment_providers_config').select('provider_name,payment_number');
     const phoneKey = (value: string | null | undefined) => {
-      const digits = (value || '').replace(/\\D/g, '');
+      const digits = (value || '').replace(/\D/g, '');
       return digits.length >= 9 ? digits.slice(-9) : '';
     };
     for (const row of rows) {
