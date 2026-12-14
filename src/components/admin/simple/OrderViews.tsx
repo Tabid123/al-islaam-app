@@ -373,6 +373,7 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
                         <ActionBtn onClick={() => openEdit(item)} icon={Pencil} label={isSo ? 'Beddel waqtiga' : 'Edit time'} />
                         {isCancellable && <ActionBtn onClick={() => runNow(item.id)} icon={RotateCcw} label={isSo ? 'Hadda dir' : 'Send now'} variant="success" />}
                         <ActionBtn onClick={() => resend(item.id)} icon={Send} label={isSo ? 'Dib u dir' : 'Resend'} variant="warning" />
+                        {item.delivery_status === 'failed' && item.status !== 'cancelled' && <ActionBtn onClick={() => actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
                         {isCancellable && <ActionBtn onClick={() => actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
                       </div>
                     }
