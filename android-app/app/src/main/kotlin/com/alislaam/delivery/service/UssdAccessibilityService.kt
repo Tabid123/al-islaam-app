@@ -36,6 +36,9 @@ class UssdAccessibilityService : AccessibilityService() {
         const val KEY_LAST_USSD_RESPONSE_TIME = "last_ussd_response_time"
         const val KEY_LAST_USSD_FINAL_RESULT = "last_ussd_final_result"
         const val KEY_LAST_USSD_FINAL_RESULT_TIME = "last_ussd_final_result_time"
+        const val KEY_ACTIVE_QUEUE_ID = "active_delivery_queue_id"
+        const val KEY_RESPONSE_QUEUE_ID = "response_delivery_queue_id"
+        const val KEY_FINAL_QUEUE_ID = "final_delivery_queue_id"
         
         // Button texts to auto-click (Somali and English) - EXPANDED LIST
         private val CONFIRM_BUTTONS = listOf(
@@ -1028,6 +1031,7 @@ class UssdAccessibilityService : AccessibilityService() {
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_LAST_USSD_RESPONSE, text)
+                .putString(KEY_RESPONSE_QUEUE_ID, getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ACTIVE_QUEUE_ID, null))
                 .putLong(KEY_LAST_USSD_RESPONSE_TIME, System.currentTimeMillis())
                 .apply()
             Log.d(TAG, "💾 Saved USSD response to SharedPreferences: ${text.take(100)}")
@@ -1043,6 +1047,7 @@ class UssdAccessibilityService : AccessibilityService() {
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_LAST_USSD_FINAL_RESULT, text)
+                .putString(KEY_FINAL_QUEUE_ID, getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ACTIVE_QUEUE_ID, null))
                 .putLong(KEY_LAST_USSD_FINAL_RESULT_TIME, System.currentTimeMillis())
                 .apply()
             Log.d(TAG, "💾 Saved FINAL carrier result: ${text.take(150)}")
