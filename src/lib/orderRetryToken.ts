@@ -18,8 +18,7 @@ export function rememberOrderRetryToken(reference: string, orderId?: string) {
   const token = localStorage.getItem(attemptKey(reference));
   if (valid(token)) {
     // Persist the order binding before clearing the checkout reference.
-    localStorage.setItem(orderKey(orderId), token);
-    localStorage.removeItem(attemptKey(reference));
+    if (!valid(localStorage.getItem(orderKey(orderId)))) localStorage.setItem(orderKey(orderId), token);
   }
 }
 export function getOrderRetryToken(orderId: string) {
