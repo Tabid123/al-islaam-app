@@ -23,7 +23,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
   const statusColor = item.delivery_status === 'delivered' ? 'bg-green-100 text-green-700' : item.delivery_status === 'failed' ? 'bg-red-100 text-red-700' : item.delivery_status === 'pending' ? 'bg-yellow-100 text-yellow-700' : item.status === 'cancelled' ? 'bg-gray-200 text-gray-600' : 'bg-gray-100 text-gray-600';
   const isCancellable = item.status !== 'cancelled' && item.delivery_status !== 'delivered';
   
-  const isMarkable = item.delivery_status === 'pending';
+  const isMarkable = item.status !== 'cancelled' && ['pending', 'failed'].includes(item.delivery_status);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
