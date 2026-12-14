@@ -23,9 +23,12 @@ BEGIN
   v_phone := regexp_replace(v_phone,'^252','');
   IF v_phone !~ '^[0-9]{9}$' THEN RETURN false; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.orders o WHERE o.id=p_order_id AND o.delivery_status='failed' AND o.status NOT IN ('cancelled','pending_payment') AND o.delivered_at IS NULL) THEN RETURN false; END IF;
-  INSERT INTO public.customer_retry_requests(order_id,receiver_phone) VALUES(p_order_id,v_phone) ON CONFLICT (order_id) DO NOTHING;
-  GET DIAGNOSTICS v_count = ROW_COUNT;
-  RETURN v_count=1;
+  BEGIN
+    INSERT INTO public.customer_retry_requests(order_id,receiver_phone) VALUES(p_order_id,v_phone);
+    RETURN true;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN false;
+  END;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.retry_failed_order(uuid,text) FROM PUBLIC;
