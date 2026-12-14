@@ -1,4 +1,4 @@
-import { FailedOrderCompleteButton } from './simple/shared';
+import { OrderRetryAudit, FailedOrderCompleteButton } from './simple/shared';
 // @ts-nocheck
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -519,6 +519,7 @@ export function TransactionsDashboard() {
                         </div>
                       );
                     })()}
+                    <OrderRetryAudit orderId={t.id} isSo={isSo} />
                     <FailedOrderCompleteButton orderId={t.id} deliveryStatus={t.delivery_status} orderStatus={t.status} isSo={isSo} onChanged={() => { void loadTransactions(); void loadStats(); }} />
                     {t.delivery_status === 'timeout' && (
                       <button
