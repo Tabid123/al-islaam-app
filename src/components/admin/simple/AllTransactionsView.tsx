@@ -89,7 +89,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
                 <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${expanded?'rotate-180':''}`} />
               </div>
             </button>
-            {expanded && <InvoiceAccordionContent isSo={isSo} id={r.id} notes={r.admin_notes} rows={[
+            {expanded && <InvoiceAccordionContent isSo={isSo} id={r.id} orderId={r.order?.id} notes={r.admin_notes} rows={[
               {icon:Phone,label:isSo?'Diraha':'Sender',value:r.sender_phone||'—',color:'text-orange-500'},
               {icon:DollarSign,label:isSo?'Lacagta':'Amount',value:`$${Number(r.amount).toFixed(2)}`,color:'text-emerald-500'},
               {icon:Calendar,label:isSo?'Taariikhda':'Date',value:receiptDate(r.created_at)+' '+receiptTime(r.created_at),color:'text-teal-500'},
