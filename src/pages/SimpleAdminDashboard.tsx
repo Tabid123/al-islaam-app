@@ -17,6 +17,7 @@ import { ReversalAlertsHeader } from '@/components/admin/ReversalAlertsHeader';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import alIslaamLogo from '@/assets/al-islaam-logo.png';
 import { calculateAlIslaamProfit, hasUssdFlowDelivery, isUssdFlowCode, isNonFinancialOrder } from '@/lib/profit';
+import { loadReceiptLedger, summarizeReceipts } from '@/lib/paymentReceiptLedger';
 
 interface DashboardStats {
   todayOrderCount: number;
@@ -103,6 +104,8 @@ const SimpleAdminDashboard = () => {
   const [stats, setStats] = useState<DashboardStats>({
     todayOrderCount: 0, todayFailed: 0, todayPending: 0, todayProfit: 0, todayCost: 0, todaySales: 0, todayDelivered: 0, failed: 0, pending: 0, delivered: 0, devicesOnline: 0, unmatchedCount: 0
   });
+  const [receiptStats, setReceiptStats] = useState<{ total: number; failed: number; pending: number } | null>(null);
+  const receiptRequest = useRef(0);
   const [deviceCards, setDeviceCards] = useState<DeviceCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [manualDeliveryOpen, setManualDeliveryOpen] = useState(false);
@@ -141,6 +144,18 @@ const SimpleAdminDashboard = () => {
     const interval = setInterval(() => setClock(new Date()), 1000);
     return () => clearInterval(interval);
   }, []);
+
+  const fetchReceiptStats = useCallback(async () => {
+    const id = ++receiptRequest.current;
+    try {
+      const data = await loadReceiptLedger(selectedPeriod, selectedDate ? format(selectedDate, 'yyyy-MM-dd') : undefined);
+      if (id === receiptRequest.current) setReceiptStats(summarizeReceipts(data));
+    } catch (error) {
+      console.error('All transactions receipt count failed:', error);
+      if (id === receiptRequest.current) setReceiptStats(null);
+    }
+  }, [selectedPeriod, selectedDate]);
+  useEffect(() => { setReceiptStats(null); void fetchReceiptStats(); return () => { receiptRequest.current++; }; }, [fetchReceiptStats]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -380,7 +395,9 @@ const SimpleAdminDashboard = () => {
     }
   };
 
-  const fetchDataCb = useCallback(() => { fetchData(); }, [selectedPeriod, selectedDate, notificationsEnabled, isSo]);
+  const dashboardRefreshRef = useRef(() => {});
+  dashboardRefreshRef.current = () => { void fetchData(); void fetchReceiptStats(); };
+  const fetchDataCb = useCallback(() => { dashboardRefreshRef.current(); }, []);
   useEffect(() => { fetchData(); }, [selectedPeriod, selectedDate]);
 
   // Real-time: auto-refresh when orders, devices, balances, or delivery queue change
@@ -425,7 +442,7 @@ const SimpleAdminDashboard = () => {
   };
 
   const statCards = [
-    { label: 'All transactions', value: stats.todayOrderCount, sub: `${stats.todayFailed} fashilmay · ${stats.todayPending} sugaya`, color: 'from-teal-400 to-teal-600', darkFooter: 'bg-teal-700', link: '/simple-admin/daily-orders' },
+    { label: 'All transactions', value: receiptStats?.total ?? '—', sub: `${receiptStats?.failed ?? '—'} fashilmay · ${receiptStats?.pending ?? '—'} sugaya`, color: 'from-teal-400 to-teal-600', darkFooter: 'bg-teal-700', link: `/simple-admin/all-transactions?period=${selectedPeriod}${selectedDate ? `&date=${format(selectedDate, 'yyyy-MM-dd')}` : ''}` },
     { label: `Dakhliga ${periodLabel}`, value: `$${stats.todaySales.toFixed(2)}`, sub: `${stats.todayDelivered} dalab la diray`, color: 'from-red-500 to-red-600', darkFooter: 'bg-red-700', link: '/simple-admin/transactions' },
     { label: `Faaidada ${periodLabel}`, value: `$${stats.todayProfit.toFixed(2)}`, sub: `Qarash: $${stats.todayCost.toFixed(2)}`, color: 'from-green-500 to-green-700', darkFooter: 'bg-green-800', link: '/simple-admin/transactions' },
     { label: 'Unmatched', value: alertCount, sub: `${stats.unmatchedCount} unmatched · ${stats.todayFailed} fashilmay`, color: alertActive ? 'from-red-600 to-red-800' : 'from-blue-500 to-blue-700', darkFooter: alertActive ? 'bg-red-900' : 'bg-blue-800', link: '/simple-admin/unmatched', isAlert: true },
@@ -469,7 +486,7 @@ const SimpleAdminDashboard = () => {
                 <button onClick={toggleNotifications} className="text-white hover:bg-white/20 p-2 rounded-full" title={notificationsEnabled ? 'Mute' : 'Unmute'}>
                   {notificationsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 opacity-50" />}
                 </button>
-                <button onClick={fetchData} className="text-white hover:bg-white/20 p-2 rounded-full">
+                <button onClick={() => { void fetchData(); void fetchReceiptStats(); }} className="text-white hover:bg-white/20 p-2 rounded-full">
                   <RefreshCw className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`} />
                 </button>
               </div>

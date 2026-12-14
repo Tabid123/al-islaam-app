@@ -28,6 +28,7 @@ import { useAdminPermissions, DETAIL_PERMISSIONS } from '@/hooks/useAdminPermiss
 
 // Lazy-loaded custom views (code-split per view)
 const DailyOrdersCustomView = lazyRetry(() => import('@/components/admin/simple/OrderViews').then(m => ({ default: m.DailyOrdersCustomView })));
+const AllTransactionsView = lazyRetry(() => import('@/components/admin/simple/AllTransactionsView').then(m => ({ default: m.AllTransactionsView })));
 const OrdersListView = lazyRetry(() => import('@/components/admin/simple/OrderViews').then(m => ({ default: m.OrdersListView })));
 const AutoTopUpCustomView = lazyRetry(() => import('@/components/admin/simple/OrderViews').then(m => ({ default: m.AutoTopUpCustomView })));
 const ScheduledOrdersView = lazyRetry(() => import('@/components/admin/simple/OrderViews').then(m => ({ default: m.ScheduledOrdersView })));
@@ -90,6 +91,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'offline-registrations': { title: 'Offline Registrations', titleSo: 'Offline Reg', headerBg: 'from-orange-500 to-orange-700' },
   'auto-topup': { title: 'Auto Top-Up', titleSo: 'Auto Top-Up', headerBg: 'from-lime-500 to-lime-700' },
   'daily-orders': { title: 'Daily Orders', titleSo: 'Dalabyada Maalinta', headerBg: 'from-indigo-600 to-indigo-800' },
+  'all-transactions': { title: 'All Transactions', titleSo: 'All Transactions', headerBg: 'from-indigo-600 to-indigo-800' },
   sales: { title: "Today's Sales", titleSo: 'Iibka Maanta', headerBg: 'from-green-500 to-green-700' },
   failed: { title: 'Failed Orders', titleSo: 'Guul Darro', headerBg: 'from-red-500 to-red-700' },
   pending: { title: 'Pending Orders', titleSo: 'Sugaya', headerBg: 'from-blue-500 to-blue-700' },
@@ -181,6 +183,7 @@ const SimpleAdminDetail = () => {
     switch (type) {
       // Custom views (lazy-loaded)
       case 'daily-orders': return <DailyOrdersCustomView isSo={isSo} />;
+      case 'all-transactions': return <AllTransactionsView isSo={isSo} />;
       case 'customers': return <CustomersCustomView isSo={isSo} />;
       case 'offline-registrations': return <OfflineRegistrationsCustomView isSo={isSo} />;
       case 'auto-topup': return <AutoTopUpCustomView isSo={isSo} />;
