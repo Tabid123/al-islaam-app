@@ -71,7 +71,8 @@ class UssdFinalResultReceiver : BroadcastReceiver() {
                     val text = prefs.getString(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT, null)
                     val ts = prefs.getLong(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT_TIME, 0L)
                     // Reject a stale carrier result from the previous delivery.
-                    if (!text.isNullOrBlank() && ts >= task.createdAt - 5_000L) {
+                    if (!text.isNullOrBlank() && ts >= task.createdAt - 5_000L &&
+                        prefs.getString(UssdAccessibilityService.KEY_FINAL_QUEUE_ID, null) == task.id) {
                         finalText = text
                         break
                     }
