@@ -1,4 +1,4 @@
-import { FailedOrderCompleteButton } from './simple/shared';
+import { OrderRetryAudit, FailedOrderCompleteButton } from './simple/shared';
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card } from '@/components/ui/card';
@@ -532,6 +532,7 @@ export function DeliveryTracker() {
                   </div>
                 )}
 
+                <OrderRetryAudit orderId={d.order_id} isSo={isSo} />
                 {/* Action buttons */}
                 <div className="flex flex-wrap gap-2 pt-1">
                   <FailedOrderCompleteButton orderId={d.order_id} deliveryStatus={d.order?.delivery_status} isSo={isSo} onChanged={() => void loadDeliveries()} />
