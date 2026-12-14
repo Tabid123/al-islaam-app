@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
@@ -102,12 +102,46 @@ export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; lab
   </div>
 );
 
+// Audit the existing resend action without changing payment or delivery behavior.
+export async function recordAdminRetry(orderId: string, isSo: boolean) {
+  const { data, error } = await (supabase as any).rpc('record_admin_order_retry', { p_order_id: orderId });
+  if (error || data !== true) {
+    toast.error(isSo ? 'Diiwaanka Dib u Dir lama kaydin' : 'Resend audit could not be saved');
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('admin-order-retry-recorded', { detail: orderId }));
+}
+export const OrderRetryAudit = ({ orderId, isSo }: { orderId?: string | null; isSo: boolean }) => {
+  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setEntries([]);
+    if (!orderId) return;
+    const load = async () => {
+      const { data, error } = await (supabase as any).from('admin_order_retry_audit')
+        .select('id,requested_at,requested_by,requested_email').eq('order_id', orderId)
+        .order('requested_at', { ascending: false }).limit(20);
+      if (!cancelled && !error) setEntries(data || []);
+    };
+    const refresh = (event: Event) => { if ((event as CustomEvent).detail === orderId) void load(); };
+    void load();
+    window.addEventListener('admin-order-retry-recorded', refresh);
+    return () => { cancelled = true; window.removeEventListener('admin-order-retry-recorded', refresh); };
+  }, [orderId]);
+  if (!entries.length) return null;
+  return <div className="space-y-1 mt-2">{entries.map(entry => <div key={entry.id}>
+    <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Dib u Dir' : 'Resend requested at'} value={new Date(entry.requested_at).toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })} color="text-orange-500" />
+    <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resend requested by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
+  </div>)}</div>;
+};
+
 // ========== INVOICE ACCORDION CONTENT ==========
-export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
+export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo, orderId }: {
   rows: { icon: any; label: string; value: string; color: string }[];
   notes?: string | null;
   id: string;
   actions?: React.ReactNode;
+  orderId?: string | null;
   isSo: boolean;
 }) => {
   const providerMessages = useProviderResponseMessages();
@@ -124,6 +158,7 @@ export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
           <InvoiceRow key={ri} {...row} />
         ))}
       </div>
+      {orderId && <OrderRetryAudit orderId={orderId} isSo={isSo} />}
       {matched && (
         <div className="mt-2 p-2 bg-rose-50 dark:bg-rose-900/20 rounded-lg border border-rose-200 dark:border-rose-800">
           <div className="text-[10px] text-rose-600 font-medium mb-0.5">
@@ -296,6 +331,7 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     setRetrying(true);
     const { id } = retryTarget;
     const { error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id);
+    if (!error) await recordAdminRetry(id, isSo);
     setRetrying(false);
     if (error) { toast.error('Error'); return; }
     setOrders(prev => prev.map(o => o.id === id ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
