@@ -51,10 +51,11 @@ BEGIN
     RETURN jsonb_build_object('success',false,'message','Maamulka ayaa u baahan inuu hubiyo dirista');
   END IF;
   SELECT * INTO q FROM public.delivery_queue d WHERE d.order_id=o.id FOR UPDATE;
-  IF NOT FOUND OR q.status IS DISTINCT FROM 'failed' OR q.completed_at IS NOT NULL
+  IF NOT FOUND OR q.status IS DISTINCT FROM 'failed'
     OR NOT (public.is_provider_delivery_failure(q.provider_response) OR private.al_islaam_no_subscriber_account(q.provider_response)) THEN
     RETURN jsonb_build_object('success',false,'message','Jawaabta shirkadda waxay u baahan tahay xaqiijin');
   END IF;
+  -- A failed attempt can have a terminal timestamp; only explicit carrier rejection is proof of failure.
   v_provider := lower(q.provider_name);
   IF NOT EXISTS (SELECT 1 FROM public.providers_config p JOIN public.data_packages_config k ON k.provider_id=p.id WHERE p.id=o.provider_id AND k.id=o.package_id AND lower(p.provider_name)=v_provider) THEN
     RETURN jsonb_build_object('success',false,'message','Xirmada dalabka lama xaqiijin');
@@ -95,3 +96,39 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.queue_verified_customer_retry(uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.queue_verified_customer_retry(uuid,text,text) TO service_role;
+
+
+-- A historic failed attempt must not overwrite a newer queue's state.
+-- Preserve failure classification for the newest attempt.
+CREATE OR REPLACE FUNCTION public.prevent_failed_provider_order_success()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $guard$
+DECLARE latest record;
+BEGIN
+  SELECT status,provider_response INTO latest FROM public.delivery_queue
+    WHERE order_id=NEW.id ORDER BY created_at DESC,id DESC LIMIT 1;
+  IF FOUND AND latest.status='failed' AND public.is_provider_delivery_failure(latest.provider_response) THEN
+    NEW.status:='failed';
+    NEW.delivery_status:='failed';
+    NEW.delivered_at:=NULL;
+    NEW.delivery_notes:=coalesce(nullif(latest.provider_response,''),NEW.delivery_notes,'Provider rejected delivery');
+  END IF;
+  RETURN NEW;
+END;
+$guard$;
+CREATE OR REPLACE FUNCTION public.sync_failed_provider_delivery_to_order()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $guard$
+BEGIN
+  IF NEW.status='failed' AND public.is_provider_delivery_failure(NEW.provider_response)
+    AND NEW.order_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM public.delivery_queue q WHERE q.order_id=NEW.order_id AND q.id<>NEW.id
+      AND (q.created_at>NEW.created_at OR (q.created_at=NEW.created_at AND q.id>NEW.id)
+        OR q.status IN ('pending','queued','processing','scheduled','completed','verification_required'))) THEN
+    UPDATE public.orders SET status='failed',delivery_status='failed',
+      delivery_notes=coalesce(nullif(NEW.provider_response,''),nullif(NEW.error_message,''),'Provider rejected delivery'),
+      delivered_at=NULL,updated_at=now()
+    WHERE id=NEW.order_id AND coalesce(delivery_status,'')<>'cancelled'
+      AND (status IS DISTINCT FROM 'failed' OR delivery_status IS DISTINCT FROM 'failed' OR delivered_at IS NOT NULL);
+  END IF;
+  RETURN NEW;
+END;
+$guard$;
