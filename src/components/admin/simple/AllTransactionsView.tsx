@@ -45,7 +45,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const counts = summary.counts;
   const statuses = Array.from(new Set(['matched','delivered','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
   const matches = rows.filter(r => (statusFilter === 'all' || receiptStatus(r) === statusFilter) &&
-    (!searchQuery || [r.sender_phone,r.receiver_sim,r.tx_id,r.order?.receiver_phone,r.order?.package_name,r.sms_body].some(s => s?.toLowerCase().includes(searchQuery.toLowerCase()))));
+    (!searchQuery || [r.sender_phone,r.receiver_sim,r.paymentProvider,r.tx_id,r.order?.receiver_phone,r.order?.package_name,r.sms_body].some(s => s?.toLowerCase().includes(searchQuery.toLowerCase()))));
   const date = selectedDate || mogadishuDate();
   const navigateDate = (dir:number) => setSelectedDate(new Date(Date.parse(date+'T00:00:00Z')+dir*86400000).toISOString().slice(0,10));
   return (
@@ -94,6 +94,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               {icon:DollarSign,label:isSo?'Lacagta':'Amount',value:`$${Number(r.amount).toFixed(2)}`,color:'text-emerald-500'},
               {icon:Calendar,label:isSo?'Taariikhda':'Date',value:receiptDate(r.created_at)+' '+receiptTime(r.created_at),color:'text-teal-500'},
               {icon:CreditCard,label:'SIM',value:r.receiver_sim||'—',color:'text-indigo-500'},
+              {icon:CreditCard,label:isSo?'Shirkadda lacagta':'Payment provider',value:r.paymentProvider||'—',color:'text-indigo-500'},
               {icon:CheckCircle,label:'Payment',value:r.status||'pending',color:'text-purple-500'},
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
