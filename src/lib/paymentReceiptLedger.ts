@@ -1,0 +1,68 @@
+import { supabase } from '@/integrations/supabase/client';
+
+export type ReceiptPeriod = 'today' | 'week' | 'month' | 'year';
+export type ReceiptRow = {
+  id: string; tx_id: string | null; status: string | null; amount: number;
+  sender_phone?: string; receiver_sim?: string | null; created_at: string | null;
+  sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
+  order: { id?: string; status: string | null; delivery_status: string | null;
+    receiver_phone?: string; package_name?: string; provider?: { provider_name: string } | null } | null;
+};
+
+export const mogadishuDate = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+export function receiptRange(period: ReceiptPeriod, date?: string) {
+  const day = date || mogadishuDate();
+  const midnight = Date.parse(day + 'T00:00:00+03:00');
+  const days = date ? 0 : ({ today: 0, week: 7, month: 30, year: 365 })[period];
+  return { start: new Date(midnight - days * 86400000).toISOString(), end: new Date(midnight + 86400000).toISOString() };
+}
+
+// Receipt status takes precedence; delivery status is available only for matched payments.
+export function receiptStatus(r: ReceiptRow): string {
+  const status = (r.status || 'pending').toLowerCase();
+  if (status !== 'matched') return status;
+  const delivery = (r.order?.delivery_status || '').toLowerCase();
+  if (r.order?.status === 'cancelled') return 'cancelled';
+  return delivery || 'matched';
+}
+
+export function summarizeReceipts(rows: ReceiptRow[]) {
+  const counted = new Set<string>();
+  const counts: Record<string, number> = {};
+  let total = 0, amount = 0, failed = 0, pending = 0;
+  for (const r of rows) {
+    const status = receiptStatus(r);
+    counts[status] = (counts[status] || 0) + 1;
+    if (status === 'duplicate') continue;
+    const key = r.tx_id?.trim() ? 'tx:' + r.tx_id.trim() : 'receipt:' + r.id;
+    if (counted.has(key)) continue;
+    counted.add(key);
+    total++;
+    amount += Number(r.amount || 0);
+    if (['failed', 'timeout', 'error'].includes(status)) failed++;
+    if (['pending', 'processing', 'queued', 'scheduled', 'verification_required', 'pending_payment'].includes(status)) pending++;
+  }
+  return { total, amount, failed, pending, counts };
+}
+
+// No status filter or inner join: unmatched, blocked and unlinked receipts must remain visible.
+// Page past the REST row limit. Dashboard fetches only the fields needed for counts.
+export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, details = false): Promise<ReceiptRow[]> {
+  const { start, end } = receiptRange(period, date);
+  const fields = details
+    ? 'id,tx_id,status,amount,sender_phone,receiver_sim,created_at,sms_body,admin_notes,matching_strategy,order:orders!payment_receipts_matched_order_id_fkey(id,status,delivery_status,receiver_phone,package_name,provider:providers_config(provider_name))'
+    : 'id,tx_id,status,amount,created_at,order:orders!payment_receipts_matched_order_id_fkey(status,delivery_status)';
+  const rows: ReceiptRow[] = [];
+  const size = 500;
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await supabase.from('payment_receipts').select(fields)
+      .gte('created_at', start).lt('created_at', end)
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(offset, offset + size - 1);
+    if (error) throw error;
+    const page = (data || []) as unknown as ReceiptRow[];
+    rows.push(...page);
+    if (page.length < size) break;
+  }
+  return rows;
+}
