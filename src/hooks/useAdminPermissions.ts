@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export const DETAIL_PERMISSIONS: Record<string, string> = {
   transactions: 'view_transactions',
+  'all-transactions': 'view_transactions',
   reports: 'view_transactions',
   'sms-lacago': 'view_transactions',
   'bank-transactions': 'view_transactions',
