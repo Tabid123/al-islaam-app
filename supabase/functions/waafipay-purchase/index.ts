@@ -34,6 +34,9 @@ serve(async req => {
   let transaction: any = null;
   try {
     const body = await req.json();
+    // A checkout capability is committed only when the original transaction is created.
+    // Older clients can still purchase, but cannot retrospectively attach a retry token.
+    const retryTokenHash = typeof body.retry_token_hash === 'string' && /^[0-9a-f]{64}$/.test(body.retry_token_hash) ? body.retry_token_hash : null;
     const ref = String(body.client_reference || '');
     const payer = normalizePhone(body.payer_phone);
     const receiver = normalizePhone(body.receiver_phone);
@@ -194,6 +197,7 @@ serve(async req => {
       const requestId = crypto.randomUUID();
       const { data: inserted, error: insertError } = await admin.from('waafipay_transactions').insert({
         client_reference: ref, reference_id: reference, request_id: requestId, payer_phone: payer, receiver_phone: receiver,
+        retry_token_hash: retryTokenHash,
         package_id: packageId, payment_provider_id: paymentProviderId, amount, currency: 'USD',
         environment: credentials.environment, status: 'processing', raw_response: { request_context: requestContext },
       }).select('*').single();
