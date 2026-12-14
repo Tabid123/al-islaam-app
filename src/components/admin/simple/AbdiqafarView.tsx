@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
-import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
+import { FailedOrderCompleteButton, LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
 import { CheckCircle, RotateCcw, ChevronDown, CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -559,6 +559,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                     </div>
 
                     <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700 flex gap-2">
+                      <FailedOrderCompleteButton orderId={order.id} deliveryStatus={order.delivery_status} orderStatus={order.status} isSo={isSo} onChanged={() => void loadOrders()} />
                       {displayStatus === 'pending' && (
                         <button onClick={() => setConfirmAction({ kind: 'deliver', order })} className="flex items-center gap-1 px-2 py-1 bg-green-500 text-white rounded text-[10px] font-bold">
                           <CheckCircle className="w-3 h-3" /> Dhamee
