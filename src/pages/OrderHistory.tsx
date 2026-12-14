@@ -53,28 +53,40 @@ const OrderHistory = () => {
 
   const submitFix = async () => {
     if (!fixOrder) return;
-    const clean = fixPhone.replace(/\D/g, '');
-    if (clean.length < 9) {
+    if (fixSubmitting) return;
+    const clean = normalizeSomaliPhone(fixPhone);
+    if (!/^\d{9}$/.test(clean)) {
       toast({ title: 'Khalad', description: 'Lambar sax ah geli', variant: 'destructive' });
       return;
     }
     setFixSubmitting(true);
     try {
+      // A locally stored phone or displayed verification code is not proof of ownership.
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user?.phone || !user.phone_confirmed_at) {
+        toast({ title: 'Xaqiijin ayaa loo baahan yahay', description: 'Fadlan la xiriir maamulka si dalabkaaga loo hubiyo.', variant: 'destructive' });
+        return;
+      }
       const { data, error } = await (supabase as any).rpc('retry_failed_order', {
         p_order_id: fixOrder.id,
         p_new_receiver_phone: clean,
       });
       if (error) throw error;
-      const result = data as { success: boolean; message: string };
-      if (!result?.success) {
-        toast({ title: 'Khalad', description: result?.message || 'Ma suurogal ah', variant: 'destructive' });
-      } else {
-        toast({ title: '✅ Waa la diray', description: 'Dalabkaaga waa dib loo diray' });
-        setFixOrder(null);
-        setFixPhone('');
-        // Optimistic update
-        setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
+      // Only a durable queue acknowledgement is success. The legacy Boolean
+      // result merely confirms an order update, not that a delivery is queued.
+      const result = data as { success?: boolean; queued?: boolean; message?: string; queue_id?: string } | boolean | null;
+      if (result === true) {
+        toast({ title: 'Xaqiijin ayaa loo baahan yahay', description: 'Dalabka waa la cusboonaysiiyey, balse dirista lama xaqiijin. La xiriir maamulka.', variant: 'destructive' });
+        return;
       }
+      if (typeof result !== 'object' || !result?.success || !result.queued || !result.queue_id) {
+        toast({ title: 'Khalad', description: typeof result === 'object' && result?.message || 'Dalabka lama gelin safka dirista.', variant: 'destructive' });
+        return;
+      }
+      toast({ title: '✅ Waa la dirayaa', description: 'Dalabkaaga waxaa la geliyey safka dirista' });
+      setFixOrder(null);
+      setFixPhone('');
+      setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
     } catch (err: any) {
       toast({ title: 'Khalad', description: err.message || 'Ma suurogal ah', variant: 'destructive' });
     } finally {
