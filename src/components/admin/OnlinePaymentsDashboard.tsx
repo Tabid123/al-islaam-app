@@ -1,3 +1,4 @@
+import { FailedOrderCompleteButton } from './simple/shared';
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -453,6 +454,7 @@ export const OnlinePaymentsDashboard = () => {
                       <span className="font-mono text-muted-foreground">→ {order.receiver_phone}</span>
                       {getStatusBadge(order.delivery_status)}
                     </div>
+                    <FailedOrderCompleteButton orderId={order.id} deliveryStatus={order.delivery_status} orderStatus={order.status} isSo={language === 'so'} onChanged={() => void loadOnlineOrders()} />
                   </div>
                 ))
               )}
@@ -489,7 +491,7 @@ export const OnlinePaymentsDashboard = () => {
                           </div>
                         </TableCell>
                         <TableCell className="font-semibold">{formatPrice(order.selling_price)}</TableCell>
-                        <TableCell>{getStatusBadge(order.delivery_status)}</TableCell>
+                        <TableCell>{getStatusBadge(order.delivery_status)}<FailedOrderCompleteButton orderId={order.id} deliveryStatus={order.delivery_status} orderStatus={order.status} isSo={language === 'so'} onChanged={() => void loadOnlineOrders()} /></TableCell>
                         <TableCell className="text-sm text-muted-foreground">{format(new Date(order.created_at), 'MMM d, HH:mm')}</TableCell>
                       </TableRow>
                     ))
