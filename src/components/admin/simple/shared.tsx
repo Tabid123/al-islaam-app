@@ -242,7 +242,7 @@ export const ImageUploader = ({ value, onChange, bucket, label }: { value: strin
 };
 
 // ========== ORDER ACTIONS HOOK ==========
-export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean) => {
+export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean, onChanged?: (id: string) => void) => {
   const [pending, setPending] = useState<{ id: string; type: 'cancelled' | 'approved' } | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
@@ -257,6 +257,7 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     if (!reason.trim()) { toast.error(isSo ? 'Fadlan sababta qor' : 'Please write a reason'); return; }
     setSaving(true);
     const { data: userData } = await supabase.auth.getUser();
+    if (pending.type === 'approved' && !userData?.user) { setSaving(false); toast.error(isSo ? 'Admin login ayaa loo baahan yahay' : 'Admin login required'); return; }
     const now = new Date().toISOString();
     const audit = {
       manual_action_note: reason.trim(),
@@ -268,10 +269,18 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     const changes = pending.type === 'cancelled'
       ? { status: 'cancelled', delivery_status: 'cancelled', ...audit }
       : { delivery_status: 'delivered', delivered_at: now, ...audit };
-    const { error } = await supabase.from('orders').update(changes).eq('id', pending.id);
-    setSaving(false);
-    if (error) { toast.error('Error'); return; }
-    setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes } : o));
+    if (pending.type === 'approved') {
+      const { data, error } = await (supabase as any).rpc('admin_mark_order_delivered', { p_order_id: pending.id, p_reason: reason.trim() });
+      setSaving(false);
+      if (error || data?.success !== true) { toast.error(data?.message || error?.message || (isSo ? 'Dalabka lama dhameyn' : 'Order not completed')); return; }
+      setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes, status: data.status, delivery_status: data.delivery_status, delivered_at: data.delivered_at } : o));
+    } else {
+      const { error } = await supabase.from('orders').update(changes).eq('id', pending.id);
+      setSaving(false);
+      if (error) { toast.error('Error'); return; }
+      setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes } : o));
+    }
+    onChanged?.(pending.id);
     toast.success(pending.type === 'cancelled'
       ? (isSo ? 'Dalabka waa la kanselay' : 'Order cancelled')
       : (isSo ? 'Waa la ansixiyay' : 'Order approved'));
@@ -354,6 +363,14 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     markDelivered,
     dialog: (<>{dialog}{retryDialog}</>),
   };
+};
+
+// Failed-order action used by admin views that do not own the order list.
+export const FailedOrderCompleteButton = ({ orderId, deliveryStatus, orderStatus, isSo, onChanged }: { orderId?: string | null; deliveryStatus?: string | null; orderStatus?: string | null; isSo: boolean; onChanged?: (id: string) => void }) => {
+  const [, setOrders] = useState<any[]>([]);
+  const actions = useOrderActions(setOrders, isSo, onChanged);
+  if (!orderId || deliveryStatus !== 'failed' || orderStatus === 'cancelled' || orderStatus === 'pending_payment') return null;
+  return <><ActionBtn onClick={() => actions.markDelivered(orderId)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />{actions.dialog}</>;
 };
 
 // ========== PROVIDER FILTER ROW ==========
