@@ -155,10 +155,7 @@ const SimpleAdminDashboard = () => {
       if (id === receiptRequest.current) setReceiptStats(null);
     }
   }, [selectedPeriod, selectedDate]);
-  const receiptRefreshRef = useRef(fetchReceiptStats);
-  receiptRefreshRef.current = fetchReceiptStats;
   useEffect(() => { setReceiptStats(null); void fetchReceiptStats(); return () => { receiptRequest.current++; }; }, [fetchReceiptStats]);
-  useRealtimeRefresh(['payment_receipts', 'orders'], () => { void receiptRefreshRef.current(); }, 800, { notify: false });
 
   const fetchData = async () => {
     setLoading(true);
@@ -398,7 +395,9 @@ const SimpleAdminDashboard = () => {
     }
   };
 
-  const fetchDataCb = useCallback(() => { fetchData(); }, [selectedPeriod, selectedDate, notificationsEnabled, isSo]);
+  const dashboardRefreshRef = useRef(() => {});
+  dashboardRefreshRef.current = () => { void fetchData(); void fetchReceiptStats(); };
+  const fetchDataCb = useCallback(() => { dashboardRefreshRef.current(); }, []);
   useEffect(() => { fetchData(); }, [selectedPeriod, selectedDate]);
 
   // Real-time: auto-refresh when orders, devices, balances, or delivery queue change
