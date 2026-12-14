@@ -492,7 +492,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
               value={newPkg.secret_prices}
               onChange={e => setNewPkg(p => ({ ...p, secret_prices: e.target.value }))}
               placeholder="0.31, 0.35, 0.40"
-              inputMode="decimal"
+              inputMode="text"
               className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono"
             />
             <div className="text-[9px] text-violet-600 dark:text-violet-400 mt-1">
