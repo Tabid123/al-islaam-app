@@ -70,7 +70,7 @@ BEGIN
     RETURN jsonb_build_object('success',false,'message','Lambarku waa inuu ka tirsan yahay shirkadda xirmada');
   END IF;
   v_old := regexp_replace(regexp_replace(q.receiver_phone,'[^0-9]','','g'),'^252','');
-  IF v_old IS DISTINCT FROM v_original_receiver OR v_old !~ '^[0-9]{9} OR v_new=v_old OR q.ussd_code IS NULL
+  IF v_old IS DISTINCT FROM v_original_receiver OR v_old !~ '^[0-9]{9}$' OR v_new=v_old OR q.ussd_code IS NULL
      OR q.ussd_code LIKE '%{%' OR o.discovery_root_id IS NOT NULL THEN
     RETURN jsonb_build_object('success',false,'message','Geli lambar cusub ama la xiriir maamulka');
   END IF;
@@ -98,35 +98,3 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.queue_token_customer_retry(uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.queue_token_customer_retry(uuid,text,text) TO service_role;
-
-
- OR v_new=v_old OR q.ussd_code IS NULL
-     OR q.ussd_code LIKE '%{%' OR o.discovery_root_id IS NOT NULL THEN
-    RETURN jsonb_build_object('success',false,'message','Geli lambar cusub ama la xiriir maamulka');
-  END IF;
-  -- Reuse the trusted previous instruction, changing only a unique receiver
-  -- digit group. Refuse an ambiguous or unsupported template.
-  v_pattern := '(^|[^0-9])((252)?' || v_old || ')([^0-9]|$)';
-  IF (SELECT count(*) FROM regexp_matches(q.ussd_code,v_pattern,'g'))<>1
-     OR (length(q.ussd_code)-length(replace(q.ussd_code,v_old,'')))/9<>1 THEN
-    RETURN jsonb_build_object('success',false,'message','Delivery code wuxuu u baahan yahay hubin');
-  END IF;
-  v_code := replace(q.ussd_code,v_old,v_new);
-  -- Insert a distinct attempt, not a distinct order. The old carrier response
-  -- remains intact. Both writes succeed or roll back in the same transaction.
-  INSERT INTO public.delivery_queue(order_id,provider_name,receiver_phone,ussd_code,package_code,pin_code,status,attempts,scheduled_at)
-  VALUES(o.id,q.provider_name,v_new,v_code,q.package_code,q.pin_code,'pending',0,now())
-  RETURNING id INTO v_queue;
-  UPDATE public.orders SET receiver_phone=v_new, status='paid',delivery_status='pending',delivered_at=NULL,
-    delivery_notes='Customer retry queued',updated_at=now() WHERE id=o.id
-    RETURNING * INTO o;
-  IF o.delivery_status IS DISTINCT FROM 'pending' THEN
-    RAISE EXCEPTION 'Retry was blocked by order delivery guard';
-  END IF;
-  RETURN jsonb_build_object('success',true,'queued',true,'queue_id',v_queue,'message','Dalabka waxaa la geliyey safka dirista');
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.queue_token_customer_retry(uuid,text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.queue_token_customer_retry(uuid,text,text) TO service_role;
-
-
