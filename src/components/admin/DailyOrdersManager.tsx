@@ -1,4 +1,4 @@
-import { FailedOrderCompleteButton } from './simple/shared';
+import { recordAdminRetry, OrderRetryAudit, FailedOrderCompleteButton } from './simple/shared';
 // @ts-nocheck
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -269,6 +269,7 @@ export const DailyOrdersManager = () => {
         scheduled_at: new Date(Date.now() + 1500).toISOString(),
       });
       if (qErr) throw qErr;
+      await recordAdminRetry(resendOrder.id, language === 'so');
 
       toast.success(language === 'so' ? 'Dalabkii hore ayaa dib loo diray' : 'Order re-queued (same order)');
       setResendOrder(null);
@@ -614,6 +615,7 @@ export const DailyOrdersManager = () => {
                   </>
                 )}
               </div>
+              <OrderRetryAudit orderId={detailsOrder.id} isSo={language === 'so'} />
               {detailsOrder.delivery_notes && (
                 <div className="pt-2 border-t">
                   <div className="text-muted-foreground text-xs mb-1">{language === 'so' ? 'Qoraalo' : 'Notes'}</div>
