@@ -1,3 +1,4 @@
+import { FailedOrderCompleteButton } from './simple/shared';
 // @ts-nocheck
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -518,6 +519,7 @@ export function TransactionsDashboard() {
                         </div>
                       );
                     })()}
+                    <FailedOrderCompleteButton orderId={t.id} deliveryStatus={t.delivery_status} orderStatus={t.status} isSo={isSo} onChanged={() => { void loadTransactions(); void loadStats(); }} />
                     {t.delivery_status === 'timeout' && (
                       <button
                         onClick={() => handleManualVerify(t.id)}
