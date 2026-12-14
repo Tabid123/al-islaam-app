@@ -144,6 +144,9 @@ class UssdDialerService : Service() {
         
         apiClient = DeliveryApiClient()
         database = DeliveryDatabase.getInstance(this)
+        serviceScope.launch(Dispatchers.IO) {
+            com.alislaam.delivery.worker.SomtelConfirmationWorker.scanRecentInbox(this@UssdDialerService)
+        }
         
         // Schedule heartbeat alarm (5-min exact alarm that survives Doze mode)
         HeartbeatAlarmReceiver.schedule(this)
@@ -930,6 +933,13 @@ class UssdDialerService : Service() {
                         // Mark as processed FIRST to prevent duplicates
                         markSmsAsProcessed(uniqueKey)
                         
+                        // Separate outgoing proof from incoming payments.
+                        if (com.alislaam.delivery.worker.SomtelConfirmationWorker.isCarrierConfirmation(address, body)) {
+                            com.alislaam.delivery.worker.SomtelConfirmationWorker.slotForSubscription(this, subscriptionId)?.let { slot ->
+                                com.alislaam.delivery.worker.SomtelConfirmationWorker.enqueue(this, address, body, date, slot)
+                            }
+                            continue
+                        }
                         // Parse and process
                         val receiverSim = getSimNameBySubscriptionId(subscriptionId)
                         val paymentInfo = parsePaymentSms(body, address, receiverSim)
@@ -1654,7 +1664,7 @@ class UssdDialerService : Service() {
             val task = DeliveryTask(
                 id = order.id,
                 orderId = order.orderId,
-                providerName = provider,
+                providerName = order.provider.ifEmpty { provider },
                 ussdCode = order.ussdCode,
                 receiverPhone = order.receiverPhone,
                 packageCode = order.packageCode,
@@ -1774,7 +1784,11 @@ class UssdDialerService : Service() {
                 
                 // ===== SMS DEDUCTION FALLBACK =====
                 // If still no response, scan inbox for matching deduction SMS (ugu shubtay)
-                if (responseText.isEmpty()) {
+                if (responseText.isEmpty() && orderProvider.equals("somtel", ignoreCase = true)) {
+                    // Somtel confirmations require the exact carrier/device/SIM/order proof;
+                    // the durable worker and server matcher handle this instead of the loose legacy inbox scan.
+                    com.alislaam.delivery.worker.SomtelConfirmationWorker.scanRecentInbox(this)
+                } else if (responseText.isEmpty()) {
                     val deductionSms = findRecentDeductionSms(order.receiverPhone, order.simSlot)
                     if (deductionSms != null) {
                         android.util.Log.d("UssdDialer", "✅ Found deduction SMS - reclassifying timeout as success: ${deductionSms.take(100)}")
