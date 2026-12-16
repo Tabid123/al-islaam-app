@@ -65,6 +65,9 @@ serve(async (req) => {
   let tx: any = null;
   try {
     const body = await req.json();
+    // A checkout capability is committed only when the original transaction is created.
+    // Older clients can still purchase, but cannot retrospectively attach a retry token.
+    const retryTokenHash = typeof body.retry_token_hash === 'string' && /^[0-9a-f]{64}$/.test(body.retry_token_hash) ? body.retry_token_hash : null;
     const ref = String(body.client_reference || '');
     const payer = cleanPhone(body.payer_phone);
     const receiver = cleanPhone(body.receiver_phone);
@@ -208,6 +211,7 @@ serve(async (req) => {
       const context = { scheduled_for: scheduledFor, customer_phone: customer };
       const { data: inserted, error: insertError } = await admin.from('edahab_transactions').insert({
         client_reference: ref, payer_phone: payer, receiver_phone: receiver, customer_phone: customer,
+        retry_token_hash: retryTokenHash,
         package_id: packageId, payment_provider_id: paymentProviderId, amount, currency: 'USD',
         status: 'processing', raw_response: { request_context: context },
       }).select('*').single();

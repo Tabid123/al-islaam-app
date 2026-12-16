@@ -12,6 +12,7 @@ import { showBannerAd, hideBannerAd } from '@/services/admob';
 import { generateInvoiceImage } from '@/utils/invoiceGenerator';
 import { downloadBlobInBrowser } from '@/utils/downloadFile';
 import { fetchCustomerOrders, getCustomerPhones, normalizeSomaliPhone, watchCustomerOrders } from '@/lib/customerOrders';
+import { getOrderRetryToken } from '@/lib/orderRetryToken';
 
 // Helper function to get invoice image - uses cached URL if available, otherwise generates on-demand
 const getInvoiceBlob = async (order: any): Promise<Blob> => {
@@ -52,31 +53,32 @@ const OrderHistory = () => {
   };
 
   const submitFix = async () => {
-    if (!fixOrder) return;
-    const clean = fixPhone.replace(/\D/g, '');
-    if (clean.length < 9) {
+    if (!fixOrder || fixSubmitting) return;
+    const clean = normalizeSomaliPhone(fixPhone);
+    if (!/^\d{9}$/.test(clean)) {
       toast({ title: 'Khalad', description: 'Lambar sax ah geli', variant: 'destructive' });
       return;
     }
     setFixSubmitting(true);
     try {
-      const { data, error } = await (supabase as any).rpc('retry_failed_order', {
-        p_order_id: fixOrder.id,
-        p_new_receiver_phone: clean,
-      });
-      if (error) throw error;
-      const result = data as { success: boolean; message: string };
-      if (!result?.success) {
-        toast({ title: 'Khalad', description: result?.message || 'Ma suurogal ah', variant: 'destructive' });
-      } else {
-        toast({ title: '✅ Waa la diray', description: 'Dalabkaaga waa dib loo diray' });
-        setFixOrder(null);
-        setFixPhone('');
-        // Optimistic update
-        setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
+      const token = getOrderRetryToken(fixOrder.id);
+      if (!token) {
+        toast({ title: 'La xiriir maamulka', description: 'Dalabkan aqoonsigiisa qalabkan lama hayo. Lacag kale ha bixin.', variant: 'destructive' });
+        return;
       }
-    } catch (err: any) {
-      toast({ title: 'Khalad', description: err.message || 'Ma suurogal ah', variant: 'destructive' });
+      const { data, error } = await supabase.functions.invoke('customer-retry', {
+        body: { order_id: fixOrder.id, receiver_phone: clean, retry_token: token },
+      });
+      if (error || !data?.success || !data?.queued || !data?.queue_id) {
+        toast({ title: 'Khalad', description: data?.message || 'Dalabka lama gelin safka dirista. La xiriir maamulka.', variant: 'destructive' });
+        return;
+      }
+      toast({ title: '✅ Waa la dirayaa', description: 'Dalabkaaga waxaa la geliyey safka dirista' });
+      setFixOrder(null);
+      setFixPhone('');
+      setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
+    } catch {
+      toast({ title: 'Khalad', description: 'Dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
     } finally {
       setFixSubmitting(false);
     }

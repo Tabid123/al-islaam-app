@@ -27,6 +27,7 @@ import { Capacitor } from '@/shims/capacitor';
 import { activePaymentProviders, fetchActivePaymentProviders, readCachedPaymentProviders, PAYMENT_QUERY_KEY } from '@/lib/paymentProviders';
 import { isApiPayment, paymentRoute, purchaseWithWaafiPay } from '@/lib/waafiPay';
 import { purchaseWithEdahab } from '@/lib/edahabPay';
+import { prepareOrderRetryToken, rememberOrderRetryToken, forgetOrderRetryAttempt } from '@/lib/orderRetryToken';
 import { normalizeSomaliPhone } from '@/lib/customerOrders';
 const CONFIRMATION_VOICE_URL = '/confirmation-voice.mp3';
 interface PaymentProvider {
@@ -716,7 +717,9 @@ const PaymentProviders = () => {
         clientReference = localStorage.getItem(key) || crypto.randomUUID();
         // Persist before sending, so a reload/network failure cannot charge twice.
         localStorage.setItem(key, clientReference);
+        const retryTokenHash = await prepareOrderRetryToken(clientReference);
         const purchaseInput = {
+          retry_token_hash: retryTokenHash,
           client_reference: clientReference,
           payer_phone: paymentNumber, receiver_phone: receiverNumber,
           customer_phone: verifiedLoginPhone || normalizeSomaliPhone(offlineSenderPhone) || normalizeSomaliPhone(paymentNumber),
@@ -730,7 +733,8 @@ const PaymentProviders = () => {
               ...(packageData?.discoveryLabel ? { discovery_id: packageData.discoveryId,
                 discovery_index: String(packageData.discoveryIndex), expected_price: packageData.discoveryPrice } : {}),
             });
-        if (result.delivery_queued) localStorage.removeItem(key);
+        rememberOrderRetryToken(clientReference, result.order_id);
+        if (result.delivery_queued) { localStorage.removeItem(key); forgetOrderRetryAttempt(clientReference); }
         setShowConfirmationScreen(false);
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         toast({
@@ -742,7 +746,7 @@ const PaymentProviders = () => {
         navigate('/');
       } catch (error: any) {
         // Only a definite decline can start a new payment attempt.
-        if (error?.safeToRetry === true) localStorage.removeItem(key);
+        if (error?.safeToRetry === true) { localStorage.removeItem(key); if (clientReference) forgetOrderRetryAttempt(clientReference); }
         setErrorType(error?.errorType || 'general');
         setErrorTitle(error?.title);
         setCanRetryPayment(error?.safeToRetry === true);
