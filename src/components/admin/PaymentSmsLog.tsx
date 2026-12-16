@@ -1,3 +1,4 @@
+import { OrderRetryAudit, FailedOrderCompleteButton } from './simple/shared';
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -688,6 +689,7 @@ export function PaymentSmsLog() {
                                 {selectedReceipt.order.delivery_status || 'pending'}
                               </Badge>
                             </div>
+                            <div className="col-span-2"><OrderRetryAudit orderId={selectedReceipt.order.id} isSo={language === 'so'} /><FailedOrderCompleteButton orderId={selectedReceipt.order.id} deliveryStatus={selectedReceipt.status === 'matched' ? selectedReceipt.order.delivery_status : undefined} isSo={language === 'so'} onChanged={() => { setSelectedReceipt(null); void loadReceipts(); }} /></div>
                             {selectedReceipt.order.delivery_notes && (
                               <div className="col-span-2 mt-2">
                                 <p className="text-muted-foreground text-xs">{language === 'so' ? 'Natiijada Delivery' : 'Delivery Result'}</p>

@@ -1,3 +1,4 @@
+import { OrderRetryAudit, FailedOrderCompleteButton } from './simple/shared';
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -498,6 +499,8 @@ export function SmsLacagoCards() {
                   </div>
                 )}
 
+                <OrderRetryAudit orderId={r.order?.id} isSo={isSo} />
+                <FailedOrderCompleteButton orderId={r.order?.id} deliveryStatus={r.status === 'matched' ? r.order?.delivery_status : undefined} isSo={isSo} onChanged={() => void loadReceipts()} />
                 {/* TX ID */}
                 {r.tx_id && (
                   <div className="pt-1 border-t border-dashed border-gray-200 dark:border-gray-600">

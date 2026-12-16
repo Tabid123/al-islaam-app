@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
@@ -102,12 +102,46 @@ export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; lab
   </div>
 );
 
+// Audit the existing resend action without changing payment or delivery behavior.
+export async function recordAdminRetry(orderId: string, isSo: boolean) {
+  const { data, error } = await (supabase as any).rpc('record_admin_order_retry', { p_order_id: orderId });
+  if (error || data !== true) {
+    toast.error(isSo ? 'Diiwaanka Dib u Dir lama kaydin' : 'Resend audit could not be saved');
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('admin-order-retry-recorded', { detail: orderId }));
+}
+export const OrderRetryAudit = ({ orderId, isSo }: { orderId?: string | null; isSo: boolean }) => {
+  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setEntries([]);
+    if (!orderId) return;
+    const load = async () => {
+      const { data, error } = await (supabase as any).from('admin_order_retry_audit')
+        .select('id,requested_at,requested_by,requested_email').eq('order_id', orderId)
+        .order('requested_at', { ascending: false }).limit(20);
+      if (!cancelled && !error) setEntries(data || []);
+    };
+    const refresh = (event: Event) => { if ((event as CustomEvent).detail === orderId) void load(); };
+    void load();
+    window.addEventListener('admin-order-retry-recorded', refresh);
+    return () => { cancelled = true; window.removeEventListener('admin-order-retry-recorded', refresh); };
+  }, [orderId]);
+  if (!entries.length) return null;
+  return <div className="space-y-1 mt-2">{entries.map(entry => <div key={entry.id}>
+    <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Dib u Dir' : 'Resend requested at'} value={new Date(entry.requested_at).toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })} color="text-orange-500" />
+    <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resend requested by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
+  </div>)}</div>;
+};
+
 // ========== INVOICE ACCORDION CONTENT ==========
-export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
+export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo, orderId }: {
   rows: { icon: any; label: string; value: string; color: string }[];
   notes?: string | null;
   id: string;
   actions?: React.ReactNode;
+  orderId?: string | null;
   isSo: boolean;
 }) => {
   const providerMessages = useProviderResponseMessages();
@@ -124,6 +158,7 @@ export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
           <InvoiceRow key={ri} {...row} />
         ))}
       </div>
+      {orderId && <OrderRetryAudit orderId={orderId} isSo={isSo} />}
       {matched && (
         <div className="mt-2 p-2 bg-rose-50 dark:bg-rose-900/20 rounded-lg border border-rose-200 dark:border-rose-800">
           <div className="text-[10px] text-rose-600 font-medium mb-0.5">
@@ -242,7 +277,7 @@ export const ImageUploader = ({ value, onChange, bucket, label }: { value: strin
 };
 
 // ========== ORDER ACTIONS HOOK ==========
-export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean) => {
+export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean, onChanged?: (id: string) => void) => {
   const [pending, setPending] = useState<{ id: string; type: 'cancelled' | 'approved' } | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
@@ -257,6 +292,7 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     if (!reason.trim()) { toast.error(isSo ? 'Fadlan sababta qor' : 'Please write a reason'); return; }
     setSaving(true);
     const { data: userData } = await supabase.auth.getUser();
+    if (pending.type === 'approved' && !userData?.user) { setSaving(false); toast.error(isSo ? 'Admin login ayaa loo baahan yahay' : 'Admin login required'); return; }
     const now = new Date().toISOString();
     const audit = {
       manual_action_note: reason.trim(),
@@ -268,10 +304,18 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     const changes = pending.type === 'cancelled'
       ? { status: 'cancelled', delivery_status: 'cancelled', ...audit }
       : { delivery_status: 'delivered', delivered_at: now, ...audit };
-    const { error } = await supabase.from('orders').update(changes).eq('id', pending.id);
-    setSaving(false);
-    if (error) { toast.error('Error'); return; }
-    setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes } : o));
+    if (pending.type === 'approved') {
+      const { data, error } = await (supabase as any).rpc('admin_mark_order_delivered', { p_order_id: pending.id, p_reason: reason.trim() });
+      setSaving(false);
+      if (error || data?.success !== true) { toast.error(data?.message || error?.message || (isSo ? 'Dalabka lama dhameyn' : 'Order not completed')); return; }
+      setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes, status: data.status, delivery_status: data.delivery_status, delivered_at: data.delivered_at } : o));
+    } else {
+      const { error } = await supabase.from('orders').update(changes).eq('id', pending.id);
+      setSaving(false);
+      if (error) { toast.error('Error'); return; }
+      setOrders(prev => prev.map(o => o.id === pending.id ? { ...o, ...changes } : o));
+    }
+    onChanged?.(pending.id);
     toast.success(pending.type === 'cancelled'
       ? (isSo ? 'Dalabka waa la kanselay' : 'Order cancelled')
       : (isSo ? 'Waa la ansixiyay' : 'Order approved'));
@@ -287,6 +331,7 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     setRetrying(true);
     const { id } = retryTarget;
     const { error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id);
+    if (!error) await recordAdminRetry(id, isSo);
     setRetrying(false);
     if (error) { toast.error('Error'); return; }
     setOrders(prev => prev.map(o => o.id === id ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
@@ -354,6 +399,14 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     markDelivered,
     dialog: (<>{dialog}{retryDialog}</>),
   };
+};
+
+// Failed-order action used by admin views that do not own the order list.
+export const FailedOrderCompleteButton = ({ orderId, deliveryStatus, orderStatus, isSo, onChanged }: { orderId?: string | null; deliveryStatus?: string | null; orderStatus?: string | null; isSo: boolean; onChanged?: (id: string) => void }) => {
+  const [, setOrders] = useState<any[]>([]);
+  const actions = useOrderActions(setOrders, isSo, onChanged);
+  if (!orderId || deliveryStatus !== 'failed' || orderStatus === 'cancelled' || orderStatus === 'pending_payment') return null;
+  return <><ActionBtn onClick={() => actions.markDelivered(orderId)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />{actions.dialog}</>;
 };
 
 // ========== PROVIDER FILTER ROW ==========

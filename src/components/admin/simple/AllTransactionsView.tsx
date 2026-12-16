@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { loadReceiptLedger, mogadishuDate, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
-import { StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
+import { FailedOrderCompleteButton, StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
 
 const statusColor = (s: string) => s === 'delivered' || s === 'matched' ? 'bg-green-100 text-green-700' :
   ['failed', 'timeout', 'blocked', 'error'].includes(s) ? 'bg-red-100 text-red-700' :
@@ -89,7 +89,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
                 <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${expanded?'rotate-180':''}`} />
               </div>
             </button>
-            {expanded && <InvoiceAccordionContent isSo={isSo} id={r.id} notes={r.admin_notes} rows={[
+            {expanded && <InvoiceAccordionContent isSo={isSo} id={r.id} orderId={r.order?.id} notes={r.admin_notes} rows={[
               {icon:Phone,label:isSo?'Diraha':'Sender',value:r.sender_phone||'—',color:'text-orange-500'},
               {icon:DollarSign,label:isSo?'Lacagta':'Amount',value:`$${Number(r.amount).toFixed(2)}`,color:'text-emerald-500'},
               {icon:Calendar,label:isSo?'Taariikhda':'Date',value:receiptDate(r.created_at)+' '+receiptTime(r.created_at),color:'text-teal-500'},
@@ -99,7 +99,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
-            ]}/>}
+            ]} actions={r.status === 'matched' && r.order?.id && r.order.delivery_status === 'failed' && r.order.status !== 'cancelled' ? <FailedOrderCompleteButton orderId={r.order.id} deliveryStatus={r.order.delivery_status} orderStatus={r.order.status} isSo={isSo} onChanged={() => void loadRef.current()} /> : undefined}/>}
           </div>;
         })}</div>
       )}

@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
-import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
+import { recordAdminRetry, OrderRetryAudit, FailedOrderCompleteButton, LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
 import { CheckCircle, RotateCcw, ChevronDown, CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -301,6 +301,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
         .select('id')
         .single();
       if (sErr || !newQ) { toast.error('Error: ' + (sErr?.message || 'queue')); return; }
+      await recordAdminRetry(id, isSo);
       try {
         const res: any = await runSomlink({ data: { queueId: newQ.id } });
         if (res?.success === false) toast.error(res?.message || (isSo ? 'Dirista way fashilantay' : 'Send failed'));
@@ -370,6 +371,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     const { error: qErr } = await supabase.from('delivery_queue').insert(payload);
     if (qErr) { toast.error('Error: ' + qErr.message); return; }
 
+    await recordAdminRetry(id, isSo);
     toast.success(isSo ? 'Xirmada cusub dib ayaa loo dirayaa' : 'Selected package re-queued');
     loadOrders();
   };
@@ -554,11 +556,13 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                         </div>
                       )}
 
+                      <OrderRetryAudit orderId={order.id} isSo={isSo} />
                       <DetailRow label="Create Time" value={`${formatTime(order.created_at)} ${formatDate(order.created_at)}`} />
                       <DetailRow label="ID" value={order.id.slice(0, 8)} />
                     </div>
 
                     <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700 flex gap-2">
+                      <FailedOrderCompleteButton orderId={order.id} deliveryStatus={order.delivery_status} orderStatus={order.status} isSo={isSo} onChanged={() => void loadOrders()} />
                       {displayStatus === 'pending' && (
                         <button onClick={() => setConfirmAction({ kind: 'deliver', order })} className="flex items-center gap-1 px-2 py-1 bg-green-500 text-white rounded text-[10px] font-bold">
                           <CheckCircle className="w-3 h-3" /> Dhamee
