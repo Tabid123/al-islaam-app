@@ -120,6 +120,11 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               {icon:CheckCircle,label:'Payment',value:r.status||'pending',color:'text-purple-500'},
               ...(r.order?.accounting_excluded?[{icon:CheckCircle,label:'Approved',value:isSo?'Xisaabta laguma darin':'Excluded from accounting',color:'text-green-500'}]:[]),
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
+              ...(r.order?.manual_action_type === 'approved' ? [
+                {icon:Clock,label:isSo?'Waqtiga ansixinta':'Approved at',value:r.order.manual_action_at ? receiptDate(r.order.manual_action_at)+' '+new Date(r.order.manual_action_at).toLocaleTimeString('en-US',{timeZone:'Africa/Mogadishu',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}) : '—',color:'text-green-500'},
+                {icon:Phone,label:isSo?'Qofka ansixiyey':'Approved by',value:r.order.manual_action_email||'—',color:'text-purple-500'},
+                {icon:Code,label:isSo?'Sababta ansixinta':'Approval reason',value:r.order.manual_action_note||'—',color:'text-amber-600'}
+              ] : []),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
             ]} actions={r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <div className="flex flex-wrap gap-2 w-full">
