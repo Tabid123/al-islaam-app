@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export type ReceiptPeriod = 'today' | 'week' | 'month' | 'year';
 export type ReceiptRow = {
-  id: string; tx_id: string | null; status: string | null; amount: number;
+  ledger_id: string; source_kind: string; id: string; tx_id: string | null; status: string | null; amount: number;
   sender_phone?: string; receiver_sim?: string | null; created_at: string | null; paymentProvider?: string;
   sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
   order: { id?: string; status: string | null; delivery_status: string | null;
@@ -50,17 +50,17 @@ export function summarizeReceipts(rows: ReceiptRow[]) {
 export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, details = false): Promise<ReceiptRow[]> {
   const { start, end } = receiptRange(period, date);
   const fields = details
-    ? 'id,tx_id,status,amount,sender_phone,receiver_sim,created_at,sms_body,admin_notes,matching_strategy,order:orders!payment_receipts_matched_order_id_fkey(id,status,delivery_status,receiver_phone,package_name,provider:providers_config(provider_name))'
-    : 'id,tx_id,status,amount,created_at,order:orders!payment_receipts_matched_order_id_fkey(status,delivery_status)';
+    ? 'ledger_id,source_kind,id,tx_id,status,amount,sender_phone,receiver_sim,created_at,sms_body,admin_notes,matching_strategy,payment_provider,order'
+    : 'ledger_id,source_kind,id,tx_id,status,amount,created_at,order';
   const rows: ReceiptRow[] = [];
   const size = 500;
   for (let offset = 0; ; offset += size) {
-    const { data, error } = await supabase.from('payment_receipts').select(fields)
+    const { data, error } = await (supabase as any).from('admin_payment_ledger').select(fields)
       .gte('created_at', start).lt('created_at', end)
-      .order('created_at', { ascending: false }).order('id', { ascending: false })
+      .order('created_at', { ascending: false }).order('ledger_id', { ascending: false })
       .range(offset, offset + size - 1);
     if (error) throw error;
-    const page = (data || []) as unknown as ReceiptRow[];
+    const page = (data || []).map((row: any) => ({ ...row, paymentProvider: row.payment_provider || undefined })) as ReceiptRow[];
     rows.push(...page);
     if (page.length < size) break;
   }
@@ -74,7 +74,7 @@ export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, de
       const sim = (row.receiver_sim || '').trim();
       const key = phoneKey(sim);
       const provider = providers?.find(p => (key && phoneKey(p.payment_number) === key) || p.provider_name.toLowerCase() === sim.toLowerCase());
-      if (provider) row.paymentProvider = provider.provider_name;
+      if (provider && !row.paymentProvider) row.paymentProvider = provider.provider_name;
     }
   }
   return rows;
