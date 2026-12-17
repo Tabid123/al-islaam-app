@@ -210,7 +210,7 @@ const SimpleAdminDashboard = () => {
       }
 
       // Orders: when a custom date is selected, scope query to that day so 1000-row limit doesn't truncate older dates.
-      let ordersQuery = supabase.from('orders').select('id, status, delivery_status, selling_price, cost_price, created_at, provider_id, package_id, discovery_root_id, payment_source');
+      let ordersQuery = supabase.from('orders').select('id, status, delivery_status, selling_price, cost_price, created_at, provider_id, package_id, discovery_root_id, payment_source, manual_action_type');
       if (useCustomDate) {
         ordersQuery = ordersQuery.gte('created_at', customStartISO).lt('created_at', customEndISO);
       } else {
