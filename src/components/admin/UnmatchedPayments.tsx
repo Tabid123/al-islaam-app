@@ -128,7 +128,8 @@ function getUnmatchedReason(payment: any): { icon: React.ReactNode; title: strin
   };
 }
 
-const UnmatchedPayments = () => {
+export type UnmatchedAction = { payment: any; kind: 'retry' | 'approve'; nonce: number };
+const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: UnmatchedAction | null; onChanged?: () => void; embedded?: boolean } = {}) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [unmatchedPayments, setUnmatchedPayments] = useState<any[]>([]);
@@ -237,6 +238,7 @@ const UnmatchedPayments = () => {
         setIsLoading(false);
       }
     };
+    if (embedded) { setIsLoading(false); return; }
     fetchUnmatched();
 
     const channel = supabase
@@ -266,7 +268,7 @@ const UnmatchedPayments = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [embedded]);
 
   const filteredPayments = useMemo(() => {
     const start = getPeriodStart(period);
@@ -391,6 +393,7 @@ const UnmatchedPayments = () => {
     await queueUnmatchedDelivery(supabase, { payment, receiverPhone, providerId, providerName, pkg });
 
     setUnmatchedPayments((prev) => prev.filter((p) => p.id !== payment.id));
+    onChanged?.();
     toast({ title: 'Dalab la diyaariyey', description: `${pkg.package_name} ayaa safka dirista loogu daray ${receiverPhone}.` });
   };
 
@@ -491,43 +494,17 @@ const UnmatchedPayments = () => {
         pkg = pkgs?.[0] || null;
       }
 
-      const senderPhone = String(payment.sender_phone || '').replace(/\D/g, '').slice(-9);
-      const { data: userData } = await supabase.auth.getUser();
-      const { error: orderErr } = await supabase.from('orders').insert({
-        customer_phone: senderPhone,
-        sender_phone: senderPhone,
-        receiver_phone: receiver,
-        package_id: pkg?.id ?? null,
-        provider_id: provider?.id ?? null,
-        package_name: pkg?.package_name ?? `Approved manual $${payment.amount}`,
-        data_amount: pkg?.data_amount ?? null,
-        selling_price: Number(payment.amount),
-        cost_price: 0,
-        status: 'completed',
-        delivery_status: 'delivered',
-        payment_source: 'offline_unmatched_approved',
-        is_manual: true,
-        tx_id: payment.tx_id || null,
-        delivered_at: new Date().toISOString(),
-        manual_action_type: 'approved',
-        manual_action_note: approveReason.trim(),
-        manual_action_at: new Date().toISOString(),
-        manual_action_by: userData?.user?.id ?? null,
-        manual_action_email: userData?.user?.email ?? null,
+      const { data, error } = await (supabase as any).rpc('admin_complete_unmatched_receipt', {
+        p_receipt_id: payment.id, p_reason: approveReason.trim(), p_receiver: receiver,
+        p_provider_id: provider?.id ?? null, p_package_id: pkg?.id ?? null,
       });
-      if (orderErr) throw orderErr;
-
-      await supabase.from('payment_receipts').update({
-        status: 'matched',
-        admin_notes: `Approved by admin: ${approveReason.trim()}`,
-        processed_at: new Date().toISOString(),
-      }).eq('id', payment.id);
-
+      if (error || !data?.success) throw error || new Error('Lacagta lama ansixin');
       setUnmatchedPayments((prev) => prev.filter((p) => p.id !== payment.id));
       toast({ title: 'La ansixiyay', description: 'Dalabka waa la kaydiyay, lacagtiisana totals-ka laguma darin.' });
       setApproveOpen(false);
       setApproveTarget(null);
-      navigate('/simple-admin/transactions');
+      onChanged?.();
+      if (!embedded) navigate('/simple-admin/transactions');
     } catch (e: any) {
       toast({ title: 'Khalad', description: e.message, variant: 'destructive' });
     } finally {
@@ -535,7 +512,13 @@ const UnmatchedPayments = () => {
     }
   };
 
-  if (isLoading) {
+  useEffect(() => {
+    if (!embedded || !action) return;
+    if (action.kind === 'approve') openApprove(action.payment);
+    else void handleRetry(action.payment);
+  }, [action, embedded]);
+
+  if (isLoading && !embedded) {
     return (
       <div className="flex justify-center items-center p-8">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -544,8 +527,9 @@ const UnmatchedPayments = () => {
   }
 
   return (
-    <Card>
-      <CardHeader className="space-y-3">
+    <div className={embedded ? 'contents' : undefined}>
+    <Card className={embedded ? 'border-0 shadow-none contents' : undefined}>
+      {!embedded && <><CardHeader className="space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <CardTitle className="text-base">⚠️ Unmatched ({filteredPayments.length})</CardTitle>
           {someSelected && (
@@ -716,7 +700,7 @@ const UnmatchedPayments = () => {
             <p>✅ Ma jiro lacag aan match noqon muddadan</p>
           </div>
         )}
-      </CardContent>
+      </CardContent></>}
 
       <Dialog open={approveOpen} onOpenChange={(o) => { setApproveOpen(o); if (!o) setApproveTarget(null); }}>
         <DialogContent className="sm:max-w-md">
@@ -933,7 +917,7 @@ const UnmatchedPayments = () => {
         </AlertDialogContent>
       </AlertDialog>
     </Card>
-
+    </div>
   );
 };
 

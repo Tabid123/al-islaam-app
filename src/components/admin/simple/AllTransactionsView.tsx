@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
+import UnmatchedPayments, { type UnmatchedAction } from '../UnmatchedPayments';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { loadReceiptLedger, mogadishuDate, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
-import { StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
+import { ActionBtn, StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
 
 const statusColor = (s: string) => s === 'delivered' || s === 'matched' ? 'bg-green-100 text-green-700' :
   ['failed', 'timeout', 'blocked', 'error'].includes(s) ? 'bg-red-100 text-red-700' :
@@ -25,6 +26,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const [statusFilter,setStatusFilter] = useState('all');
   const [searchQuery,setSearchQuery] = useState('');
   const [expandedId,setExpandedId] = useState<string|null>(null);
+  const [unmatchedAction, setUnmatchedAction] = useState<UnmatchedAction | null>(null);
   const requestId = useRef(0);
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -99,10 +101,14 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
-            ]}/>}
+            ]} actions={r.status === 'unmatched' && !r.order ? <>
+              <ActionBtn icon={RotateCcw} label={isSo?'Dib u Dir':'Resend'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'retry',nonce:Date.now()})} />
+              <ActionBtn icon={CheckCircle} label={isSo?'Dhamee':'Complete'} variant="success" onClick={() => setUnmatchedAction({payment:r,kind:'approve',nonce:Date.now()})} />
+            </> : undefined}/>}
           </div>;
         })}</div>
       )}
+      <UnmatchedPayments embedded action={unmatchedAction} onChanged={() => {setUnmatchedAction(null); void loadRef.current();}} />
     </div>
   );
 }
