@@ -1,3 +1,16 @@
+-- A pending reset must not evaluate a private-schema failure predicate.
+-- Preserve the existing failed-result guard and all its privileges.
+CREATE OR REPLACE FUNCTION private.al_islaam_sync_no_subscriber_account()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $guard$
+BEGIN
+ IF NEW.status IS DISTINCT FROM 'failed' THEN RETURN NEW; END IF;
+ IF private.al_islaam_no_subscriber_account(NEW.provider_response)
+ AND NOT EXISTS (SELECT 1 FROM public.delivery_queue q WHERE q.order_id=NEW.order_id AND q.id<>NEW.id AND (q.created_at>NEW.created_at OR q.status IN ('pending','queued','processing','scheduled','verification_required'))) THEN
+ UPDATE public.orders SET delivery_status='failed',delivered_at=NULL,delivery_notes=NEW.provider_response WHERE id=NEW.order_id AND coalesce(delivery_status,'') NOT IN ('cancelled','canceled');
+ END IF;
+ RETURN NEW;
+END; $guard$;
+
 -- Retry only the original, explicitly rejected USSD attempt. No new order or queue.
 CREATE OR REPLACE FUNCTION public.admin_retry_existing_order(p_order_id uuid,p_receiver_phone text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path TO pg_catalog AS $fn$
