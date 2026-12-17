@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { ArrowLeft, RotateCcw, UserPlus } from 'lucide-react';
 import UnmatchedPayments, { type UnmatchedAction } from '../UnmatchedPayments';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { loadReceiptLedger, mogadishuDate, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
@@ -118,13 +118,16 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               {icon:CreditCard,label:'SIM',value:r.receiver_sim||'—',color:'text-indigo-500'},
               {icon:CreditCard,label:isSo?'Shirkadda lacagta':'Payment provider',value:r.paymentProvider||'—',color:'text-indigo-500'},
               {icon:CheckCircle,label:'Payment',value:r.status||'pending',color:'text-purple-500'},
+              ...(r.order?.accounting_excluded?[{icon:CheckCircle,label:'Approved',value:isSo?'Xisaabta laguma darin':'Excluded from accounting',color:'text-green-500'}]:[]),
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
-            ]} actions={r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <>
+            ]} actions={r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <div className="flex flex-wrap gap-2 w-full">
               <ActionBtn icon={RotateCcw} label={isSo?'Dib u Dir':'Resend'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'retry',nonce:Date.now()})} />
               <ActionBtn icon={CheckCircle} label={isSo?'Dhamee':'Complete'} variant="success" onClick={() => setUnmatchedAction({payment:r,kind:'approve',nonce:Date.now()})} />
-            </> : r.order?.id && r.order.delivery_status === 'failed' && r.order.status !== 'cancelled' && r.order.status !== 'pending_payment' ? <>
+              <ActionBtn icon={UserPlus} label={isSo?'Diiwaangeli':'Register'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'register',nonce:Date.now()})} />
+              <ActionBtn icon={CheckCircle} label="Approved" variant="success" onClick={() => setUnmatchedAction({payment:r,kind:'approve_excluded',nonce:Date.now()})} />
+            </div> : r.order?.id && r.order.delivery_status === 'failed' && r.order.status !== 'cancelled' && r.order.status !== 'pending_payment' ? <>
               <ActionBtn icon={RotateCcw} label={isSo?'Dib u Dir':'Resend'} variant="warning" onClick={() => setOrderAction({id:r.order!.id!,kind:'retry',phone:r.order?.receiver_phone||''})} />
               <ActionBtn icon={CheckCircle} label={isSo?'Dhamee':'Complete'} variant="success" onClick={() => {setActionReason('');setOrderAction({id:r.order!.id!,kind:'complete',phone:r.order?.receiver_phone||''});}} />
             </> : undefined}/>}
