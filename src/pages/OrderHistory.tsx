@@ -52,31 +52,32 @@ const OrderHistory = () => {
   };
 
   const submitFix = async () => {
-    if (!fixOrder) return;
-    const clean = fixPhone.replace(/\D/g, '');
-    if (clean.length < 9) {
+    if (!fixOrder || fixSubmitting) return;
+    const clean = normalizeSomaliPhone(fixPhone);
+    if (!/^\d{9}$/.test(clean)) {
       toast({ title: 'Khalad', description: 'Lambar sax ah geli', variant: 'destructive' });
       return;
     }
     setFixSubmitting(true);
     try {
-      const { data, error } = await (supabase as any).rpc('retry_failed_order', {
-        p_order_id: fixOrder.id,
-        p_new_receiver_phone: clean,
-      });
-      if (error) throw error;
-      const result = data as { success: boolean; message: string };
-      if (!result?.success) {
-        toast({ title: 'Khalad', description: result?.message || 'Ma suurogal ah', variant: 'destructive' });
-      } else {
-        toast({ title: '✅ Waa la diray', description: 'Dalabkaaga waa dib loo diray' });
-        setFixOrder(null);
-        setFixPhone('');
-        // Optimistic update
-        setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
+      const checkoutReference = localStorage.getItem('al-islaam-retry-ref:' + fixOrder.id);
+      if (!checkoutReference) {
+        toast({ title: 'La xiriir maamulka', description: 'Dalabkan hore ama qalab kale ayaa laga sameeyey. Lacag kale ha bixin.', variant: 'destructive' });
+        return;
       }
-    } catch (err: any) {
-      toast({ title: 'Khalad', description: err.message || 'Ma suurogal ah', variant: 'destructive' });
+      const { data, error } = await supabase.functions.invoke('customer-retry', {
+        body: { order_id: fixOrder.id, receiver_phone: clean, checkout_reference: checkoutReference },
+      });
+      if (error || data?.success !== true || data.order_id !== fixOrder.id || !data.queue_id) {
+        toast({ title: 'Khalad', description: data?.message || 'Dib u dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
+        return;
+      }
+      toast({ title: 'Waa la dirayaa', description: 'Isla dalabkaaga ayaa dib loo dirayaa' });
+      setFixOrder(null);
+      setFixPhone('');
+      setOrderHistory(prev => prev.map(o => o.id === fixOrder.id ? { ...o, delivery_status: 'pending', receiverPhone: clean, phone: clean } : o));
+    } catch {
+      toast({ title: 'Khalad', description: 'Dib u dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
     } finally {
       setFixSubmitting(false);
     }

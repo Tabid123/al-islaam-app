@@ -730,7 +730,12 @@ const PaymentProviders = () => {
               ...(packageData?.discoveryLabel ? { discovery_id: packageData.discoveryId,
                 discovery_index: String(packageData.discoveryIndex), expected_price: packageData.discoveryPrice } : {}),
             });
-        if (result.delivery_queued) localStorage.removeItem(key);
+        // Reuse the original opaque checkout reference, not a new token.
+        // Do not turn a confirmed payment into a payment error if storage fails.
+        try {
+          if (result.order_id) localStorage.setItem('al-islaam-retry-ref:' + result.order_id, clientReference);
+          if (result.delivery_queued && result.order_id) localStorage.removeItem(key);
+        } catch { /* Payment was already approved; never invite a second charge. */ }
         setShowConfirmationScreen(false);
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         toast({
