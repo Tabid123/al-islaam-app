@@ -128,7 +128,7 @@ function getUnmatchedReason(payment: any): { icon: React.ReactNode; title: strin
   };
 }
 
-export type UnmatchedAction = { payment: any; kind: 'retry' | 'approve'; nonce: number };
+export type UnmatchedAction = { payment: any; kind: 'retry' | 'approve' | 'register' | 'approve_excluded'; nonce: number };
 const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: UnmatchedAction | null; onChanged?: () => void; embedded?: boolean } = {}) => {
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -181,6 +181,7 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveTarget, setApproveTarget] = useState<any | null>(null);
   const [approveReason, setApproveReason] = useState('');
+  const [excludeApproval, setExcludeApproval] = useState(true);
   const [approveSubmitting, setApproveSubmitting] = useState(false);
 
   useEffect(() => {
@@ -331,29 +332,18 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
     }
     setIsRegistering(true);
     try {
-      // Insert offline_registrations row (upsert-like)
-      const chosenProvider = providersList.find(
-        (p) => p.provider_name.toLowerCase().split(/\s+/)[0] === regForm.provider_name,
-      );
-      await supabase.from('offline_registrations').insert({
-        sender_phone: regForm.sender_phone,
-        receiver_phone: regForm.receiver_phone,
-        provider_id: chosenProvider?.id ?? null,
-        provider_name: chosenProvider?.provider_name ?? regForm.provider_name ?? null,
-        is_active: true,
+      const sender = regForm.sender_phone.replace(/\D/g, '').replace(/^252(?=\d{9}$)/, '');
+      const receiver = regForm.receiver_phone.replace(/\D/g, '').replace(/^252(?=\d{9}$)/, '');
+      const chosenProvider = providersList.find(p => p.provider_name.toLowerCase().split(/\s+/)[0] === regForm.provider_name);
+      if (!/^\d{9}$/.test(sender) || !/^\d{9}$/.test(receiver) || !chosenProvider) throw new Error('Hubi labada lambar iyo shirkadda.');
+      const { error } = await supabase.from('offline_registrations').insert({
+        sender_phone: sender, receiver_phone: receiver, provider_id: chosenProvider.id,
+        provider_name: chosenProvider.provider_name, is_active: true,
       });
-      // Re-invoke processor to attempt a fresh match for this receipt
-      const { error: fnErr } = await supabase.functions.invoke('process-payment-receipt', {
-        body: {
-          sender_phone: registerTarget.sender_phone,
-          receiver_sim: registerTarget.receiver_sim,
-          amount: Number(registerTarget.amount),
-          sms_body: registerTarget.raw_sms_body || registerTarget.sms_body || '',
-          tx_id: (registerTarget.tx_id || '') + '-retry-' + Date.now(),
-        },
-      });
-      if (fnErr) throw fnErr;
-      toast({ title: 'La diiwaangeliyay', description: 'Lambarka waa la kaydiyay oo dib loo dirayay.' });
+      if (error) throw error;
+      // Register only; resend the original receipt separately, never fabricate a new transaction ID.
+      toast({ title: 'La diiwaangeliyay', description: 'Offline waa la kaydiyay. Hadda waxaad dooran kartaa Dib u Dir.' });
+      onChanged?.();
       setRegisterOpen(false);
       setRegisterTarget(null);
     } catch (e: any) {
@@ -466,7 +456,8 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
   };
 
 
-  const openApprove = (payment: any) => {
+  const openApprove = (payment: any, exclude = true) => {
+    setExcludeApproval(exclude);
     setApproveTarget(payment);
     setApproveReason('');
     setApproveOpen(true);
@@ -494,13 +485,13 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
         pkg = pkgs?.[0] || null;
       }
 
-      const { data, error } = await (supabase as any).rpc('admin_complete_unmatched_receipt', {
+      const { data, error } = await (supabase as any).rpc(excludeApproval ? 'admin_approve_unmatched_nonfinancial' : 'admin_complete_unmatched_receipt', {
         p_receipt_id: payment.id, p_reason: approveReason.trim(), p_receiver: receiver,
         p_provider_id: provider?.id ?? null, p_package_id: pkg?.id ?? null,
       });
       if (error || !data?.success) throw error || new Error('Lacagta lama ansixin');
       setUnmatchedPayments((prev) => prev.filter((p) => p.id !== payment.id));
-      toast({ title: 'La ansixiyay', description: 'Dalabka waa la kaydiyay, lacagtiisana totals-ka laguma darin.' });
+      toast({ title: 'La ansixiyay', description: excludeApproval ? 'Dalabka waa la kaydiyay, lacagtiisana totals-ka laguma darin.' : 'Dalabka waa la dhammeeyay.' });
       setApproveOpen(false);
       setApproveTarget(null);
       onChanged?.();
@@ -514,7 +505,8 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
 
   useEffect(() => {
     if (!embedded || !action) return;
-    if (action.kind === 'approve') openApprove(action.payment);
+    if (action.kind === 'register') openRegister(action.payment);
+    else if (action.kind === 'approve' || action.kind === 'approve_excluded') openApprove(action.payment, action.kind === 'approve_excluded');
     else void handleRetry(action.payment);
   }, [action, embedded]);
 
@@ -707,7 +699,7 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
           <DialogHeader>
             <DialogTitle>Ansixi lacagta</DialogTitle>
             <DialogDescription>
-              Qor sababta ansixinta. Dalabku Transactions-ka wuu ka muuqanayaa, laakiin lacagtiisa Revenue / Cost / Profit laguma xisaabinayo.
+              {excludeApproval ? 'Qor sababta ansixinta. Dalabku Delivered ayuu noqonayaa, lacagtiisana Revenue / Cost / Profit laguma xisaabinayo.' : 'Qor sababta dhammeystirka dalabka.'}
             </DialogDescription>
           </DialogHeader>
           {approveTarget && (
@@ -735,7 +727,7 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
           <DialogHeader>
             <DialogTitle>Diiwaangeli lambarka</DialogTitle>
             <DialogDescription>
-              Ku dar lambarka system-ka si markaa dib loo dirayo receipt-ka uu match noqdo.
+              Diiwaangeli lambarka offline-ka. Lacag ama xirmo cusub lama dirayo.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -773,7 +765,7 @@ const UnmatchedPayments = ({ action, onChanged, embedded = false }: { action?: U
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRegisterOpen(false)}>Jooji</Button>
             <Button onClick={handleRegisterAndRetry} disabled={isRegistering}>
-              {isRegistering ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Kaydi & Dib u dir'}
+              {isRegistering ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Kaydi'}
             </Button>
           </DialogFooter>
         </DialogContent>

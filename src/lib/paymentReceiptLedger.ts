@@ -6,7 +6,7 @@ export type ReceiptRow = {
   sender_phone?: string; receiver_sim?: string | null; created_at: string | null; paymentProvider?: string;
   sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
   order: { id?: string; status: string | null; delivery_status: string | null;
-    receiver_phone?: string; package_name?: string; provider?: { provider_name: string } | null } | null;
+    receiver_phone?: string; package_name?: string; accounting_excluded?: boolean; provider?: { provider_name: string } | null } | null;
 };
 
 export const mogadishuDate = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
@@ -38,7 +38,7 @@ export function summarizeReceipts(rows: ReceiptRow[]) {
     if (counted.has(key)) continue;
     counted.add(key);
     total++;
-    amount += Number(r.amount || 0);
+    if (!r.order?.accounting_excluded) amount += Number(r.amount || 0);
     if (['failed', 'timeout', 'error'].includes(status)) failed++;
     if (['pending', 'processing', 'queued', 'scheduled', 'verification_required', 'pending_payment'].includes(status)) pending++;
   }
