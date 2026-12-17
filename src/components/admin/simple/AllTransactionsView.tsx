@@ -42,7 +42,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => { setLoading(true); setRows([]); setExpandedId(null); void load(); return () => { requestId.current++; }; }, [load]);
-  useRealtimeRefresh(['payment_receipts','orders'], () => { void loadRef.current(); }, 800, {notify:false});
+  useRealtimeRefresh(['payment_receipts','orders','bank_transactions','waafipay_transactions','edahab_transactions'], () => { void loadRef.current(); }, 800, {notify:false});
   const summary = summarizeReceipts(rows);
   const counts = summary.counts;
   const statuses = Array.from(new Set(['matched','delivered','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
@@ -75,9 +75,9 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
       <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={isSo?'Raadi...':'Search...'} />
       {loading ? <LazyFallback /> : matches.length===0 ? <EmptyState message={isSo?'Wax transaction ah lama helin':'No transactions found'} /> : (
         <div className="space-y-2">{matches.map((r,idx)=>{
-          const s=receiptStatus(r), expanded=expandedId===r.id;
-          return <div key={r.id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
-            <button onClick={()=>setExpandedId(expanded?null:r.id)} className="w-full px-3 py-2.5 flex items-center justify-between text-left active:bg-purple-50/50 dark:active:bg-purple-950/20">
+          const s=receiptStatus(r), expanded=expandedId===r.ledger_id;
+          return <div key={r.ledger_id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
+            <button onClick={()=>setExpandedId(expanded?null:r.ledger_id)} className="w-full px-3 py-2.5 flex items-center justify-between text-left active:bg-purple-50/50 dark:active:bg-purple-950/20">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="text-[10px] font-bold text-purple-400 w-5">#{idx+1}</span>
                 <div className="min-w-0 flex-1">
@@ -101,7 +101,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
-            ]} actions={r.status === 'unmatched' && !r.order ? <>
+            ]} actions={r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <>
               <ActionBtn icon={RotateCcw} label={isSo?'Dib u Dir':'Resend'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'retry',nonce:Date.now()})} />
               <ActionBtn icon={CheckCircle} label={isSo?'Dhamee':'Complete'} variant="success" onClick={() => setUnmatchedAction({payment:r,kind:'approve',nonce:Date.now()})} />
             </> : undefined}/>}
