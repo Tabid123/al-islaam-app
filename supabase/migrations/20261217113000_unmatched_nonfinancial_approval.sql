@@ -16,17 +16,9 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'Xirmada lama xaqiijin'; END IF;
  END IF;
  INSERT INTO public.orders(customer_phone,sender_phone,receiver_phone,package_id,provider_id,package_name,data_amount,selling_price,cost_price,status,delivery_status,payment_source,is_manual,tx_id,delivered_at,manual_action_type,manual_action_note,manual_action_at,manual_action_by,manual_action_email)
- VALUES(sender,sender,p_receiver,NULL,p_provider_id,coalesce(k.package_name,'Approved manual ,'completed','delivered','offline_unmatched_approved_excluded',true,ref,stamp,'approved',btrim(p_reason),stamp,actor,auth.jwt()->>'email')
+ VALUES(sender,sender,p_receiver,NULL,p_provider_id,coalesce(k.package_name,'Approved manual $'||r.amount::text),k.data_amount,0,0,'completed','delivered','offline_unmatched_approved_excluded',true,ref,stamp,'approved',btrim(p_reason),stamp,actor,auth.jwt()->>'email')
  RETURNING id INTO oid;
  UPDATE public.payment_receipts SET status='matched',matched_order_id=oid,admin_notes=concat_ws(' | ',nullif(r.admin_notes,''),'Approved (excluded from accounting): '||btrim(p_reason)),processed_at=stamp WHERE id=r.id;
- RETURN jsonb_build_object('success',true,'order_id',oid);
-END;
-$fn$;
-REVOKE ALL ON FUNCTION public.admin_approve_unmatched_nonfinancial(uuid,text,text,uuid,uuid) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.admin_approve_unmatched_nonfinancial(uuid,text,text,uuid,uuid) TO authenticated;
-||r.amount::text),k.data_amount,0,0,'completed','delivered','offline_unmatched_approved',true,ref,stamp,'approved',btrim(p_reason),stamp,actor,auth.jwt()->>'email')
- RETURNING id INTO oid;
- UPDATE public.payment_receipts SET status='matched',matched_order_id=oid,admin_notes=concat_ws(' | ',nullif(r.admin_notes,''),'Approved by admin: '||btrim(p_reason)),processed_at=stamp WHERE id=r.id;
  RETURN jsonb_build_object('success',true,'order_id',oid);
 END;
 $fn$;
