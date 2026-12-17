@@ -36,13 +36,14 @@ export const calculateAlIslaamProfit = (
 
 export const NON_FINANCIAL_PAYMENT_SOURCES = new Set([
   'offline_unmatched_approved',
+  'offline_unmatched_approved_excluded',
 ]);
 
 export const isNonFinancialOrder = (
-  order?: { payment_source?: string | null; is_financial?: boolean | null } | null,
+  order?: { payment_source?: string | null; is_financial?: boolean | null; manual_action_type?: string | null } | null,
 ): boolean => {
   if (!order) return false;
-  if (order.is_financial === false) return true;
+  if (String(order.manual_action_type || '').toLowerCase() === 'approved' || order.is_financial === false) return true;
   return NON_FINANCIAL_PAYMENT_SOURCES.has(String(order.payment_source || '').toLowerCase());
 };
 
