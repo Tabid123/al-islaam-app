@@ -83,10 +83,10 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
           ]}
           actions={
             <>
-              {!approved && <ActionBtn onClick={() => actions.retryDelivery(item.id, item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
-              {isMarkable && <ActionBtn onClick={() => canApprove ? actions.approveFailedOrders([item.id]) : actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
+              {!approved && <ActionBtn onClick={() => canApprove ? actions.retryFailedOrders([item.id], item.receiver_phone) : actions.retryDelivery(item.id, item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
+              {isMarkable && <ActionBtn onClick={() => canApprove ? actions.completeFailedOrders([item.id]) : actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
               {canApprove && <ActionBtn onClick={() => actions.approveFailedOrders([item.id])} icon={ShieldCheck} label="Approve" variant="default" />}
-              {isCancellable && <ActionBtn onClick={() => actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
+              {isCancellable && <ActionBtn onClick={() => canApprove ? actions.cancelFailedOrders([item.id]) : actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
             </>
           }
         />
@@ -180,7 +180,10 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const requestId = useRef(0);
-  const actions = useOrderActions(setOrders, isSo);
+  const actions = useOrderActions(setOrders, isSo, changedIds => {
+    const changed = new Set(changedIds);
+    setSelectedIds(prev => prev.filter(id => !changed.has(id)));
+  });
   const isFailed = type === 'failed';
 
   const loadOrders = useCallback(async () => {
@@ -267,9 +270,20 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
             {isSo ? 'Dooro dhammaan kuwa muuqda' : 'Select all visible'}
           </label>
           <span className="text-xs text-gray-500">{selectedVisible.length} {isSo ? 'la doortay' : 'selected'}</span>
-          <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.approveFailedOrders(selectedVisible)} className="ml-auto flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-            <ShieldCheck className="h-4 w-4" /> Approve ({selectedVisible.length})
-          </button>
+          <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+            <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.retryFailedOrders(selectedVisible)} className="flex items-center justify-center gap-1 rounded-lg bg-amber-100 px-2 py-2 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 disabled:opacity-50">
+              <RotateCcw className="h-4 w-4 shrink-0" /> {isSo ? 'Dib u Dir' : 'Resend'}
+            </button>
+            <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.completeFailedOrders(selectedVisible)} className="flex items-center justify-center gap-1 rounded-lg bg-green-100 px-2 py-2 text-xs font-semibold text-green-800 dark:bg-green-900/40 dark:text-green-200 disabled:opacity-50">
+              <CheckCircle className="h-4 w-4 shrink-0" /> {isSo ? 'Dhamee' : 'Deliver'}
+            </button>
+            <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.approveFailedOrders(selectedVisible)} className="flex items-center justify-center gap-1 rounded-lg bg-purple-600 px-2 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <ShieldCheck className="h-4 w-4 shrink-0" /> Approve ({selectedVisible.length})
+            </button>
+            <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.cancelFailedOrders(selectedVisible)} className="flex items-center justify-center gap-1 rounded-lg bg-red-100 px-2 py-2 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200 disabled:opacity-50">
+              <XCircle className="h-4 w-4 shrink-0" /> {isSo ? 'Kansal' : 'Cancel'}
+            </button>
+          </div>
         </div>
       )}
       {isFailed && !loading && visibleOrders.length === 200 && <p className="text-xs text-gray-500">{isSo ? '200-kii ugu dambeeyay ayaa muuqda. Isticmaal taariikhda si aad u hesho dalabyada hore.' : 'Showing the latest 200 orders. Use the date filter for older orders.'}</p>}

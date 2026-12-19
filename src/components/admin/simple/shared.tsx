@@ -242,21 +242,29 @@ export const ImageUploader = ({ value, onChange, bucket, label }: { value: strin
 };
 
 // ========== ORDER ACTIONS HOOK ==========
-export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean) => {
-  const [pending, setPending] = useState<{ ids: string[]; type: 'cancelled' | 'approved'; failedOnly?: boolean } | null>(null);
+export const useOrderActions = (
+  setOrders: React.Dispatch<React.SetStateAction<any[]>>,
+  isSo: boolean,
+  onFailedOrdersChanged?: (ids: string[]) => void,
+) => {
+  const [pending, setPending] = useState<{ ids: string[]; type: 'cancelled' | 'approved'; failedOnly?: boolean; complete?: boolean } | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const [retryTarget, setRetryTarget] = useState<{ id: string; phone: string } | null>(null);
+  const [retryTarget, setRetryTarget] = useState<{ ids: string[]; phone: string; failedOnly?: boolean } | null>(null);
   const [retrying, setRetrying] = useState(false);
 
   const cancelOrder = (id: string) => { setReason(''); setPending({ ids: [id], type: 'cancelled' }); };
   const markDelivered = (id: string) => { setReason(''); setPending({ ids: [id], type: 'approved' }); };
-  const approveFailedOrders = (ids: string[]) => {
+  const openFailedAction = (ids: string[], type: 'cancelled' | 'approved', complete = false) => {
     const unique = [...new Set(ids)];
     if (!unique.length) return;
     setReason('');
-    setPending({ ids: unique, type: 'approved', failedOnly: true });
+    setPending({ ids: unique, type, failedOnly: true, complete });
   };
+  const approveFailedOrders = (ids: string[]) => openFailedAction(ids, 'approved');
+  // Dhamee keeps the existing manual-delivery (approved/non-financial) behavior.
+  const completeFailedOrders = (ids: string[]) => openFailedAction(ids, 'approved', true);
+  const cancelFailedOrders = (ids: string[]) => openFailedAction(ids, 'cancelled');
 
   const submitAction = async () => {
     if (!pending) return;
@@ -280,7 +288,7 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
       ? { status: 'cancelled', delivery_status: 'cancelled', ...audit }
       : { delivery_status: 'delivered', delivered_at: now, ...audit };
     let query = supabase.from('orders').update(changes).in('id', pending.ids);
-    // Never approve a cancelled order or one that has been retried/delivered since selection.
+    // Never change a cancelled order or one that has been retried/delivered since selection.
     if (pending.failedOnly) query = query.eq('delivery_status', 'failed').neq('status', 'cancelled');
     const { data, error } = await query.select('id');
     setSaving(false);
@@ -288,9 +296,13 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     const changed = new Set((data || []).map(row => row.id));
     setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, ...changes } : o));
     if (changed.size) {
-      toast.success(pending.type === 'cancelled'
-        ? (isSo ? 'Dalabka waa la kanselay' : 'Order cancelled')
-        : (isSo ? `${changed.size} dalab waa la ansixiyay` : `${changed.size} order(s) approved`));
+      if (pending.failedOnly) onFailedOrdersChanged?.([...changed]);
+      const message = pending.type === 'cancelled'
+        ? (isSo ? `${changed.size} dalab waa la kanselay` : `${changed.size} order(s) cancelled`)
+        : pending.complete
+          ? (isSo ? `${changed.size} dalab waa la dhameystiray` : `${changed.size} order(s) marked delivered`)
+          : (isSo ? `${changed.size} dalab waa la ansixiyay` : `${changed.size} order(s) approved`);
+      toast.success(message);
     }
     if (changed.size < pending.ids.length) {
       toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
@@ -299,19 +311,42 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
   };
 
   const retryDelivery = (id: string, phone?: string) => {
-    setRetryTarget({ id, phone: phone || '' });
+    setRetryTarget({ ids: [id], phone: phone || '' });
+  };
+  const retryFailedOrders = (ids: string[], phone?: string) => {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return;
+    setRetryTarget({ ids: unique, phone: phone || '', failedOnly: true });
   };
 
   const confirmRetry = async () => {
     if (!retryTarget) return;
     setRetrying(true);
-    const { id } = retryTarget;
-    const { error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id);
+    const { ids, failedOnly } = retryTarget;
+    if (failedOnly) {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData?.user) {
+        setRetrying(false);
+        toast.error(isSo ? 'Fadlan dib u gal admin-ka' : 'Please sign in again');
+        return;
+      }
+    }
+    // Reuse the existing resend path on the SAME orders, without creating duplicates.
+    let query = supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).in('id', ids);
+    if (failedOnly) query = query.eq('delivery_status', 'failed').neq('status', 'cancelled');
+    const { data, error } = await query.select('id');
     setRetrying(false);
-    if (error) { toast.error('Error'); return; }
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
+    if (error) { toast.error(isSo ? 'Dib u dirista lama kaydin' : 'Could not queue resend'); return; }
+    const changed = new Set((data || []).map(row => row.id));
+    setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
     setRetryTarget(null);
-    toast.success(isSo ? 'Dib loo diray' : 'Resending delivery');
+    if (changed.size) {
+      if (failedOnly) onFailedOrdersChanged?.([...changed]);
+      toast.success(isSo ? `${changed.size} dalab dib u diris ayaa loo gudbiyay` : `${changed.size} order(s) queued for resend`);
+    }
+    if (changed.size < ids.length) {
+      toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
+    }
   };
 
   const dialog = pending ? (
@@ -320,13 +355,17 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
         <div className="font-bold text-sm text-gray-800 dark:text-white">
           {pending.type === 'cancelled'
             ? (isSo ? 'Sababta kansalka' : 'Cancellation reason')
-            : (isSo ? 'Sababta ansixinta' : 'Approval reason')}
+            : pending.complete
+              ? (isSo ? 'Sababta dhameystirka' : 'Completion reason')
+              : (isSo ? 'Sababta ansixinta' : 'Approval reason')}
         </div>
         {pending.failedOnly && (
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {isSo
-              ? `${pending.ids.length} dalab ayaa Delivered noqonaya, dib looma dirayo, dakhli iyo kharashna laguma xisaabinayo.`
-              : `${pending.ids.length} order(s) will be marked delivered without resending or counting revenue or cost.`}
+            {pending.type === 'cancelled'
+              ? (isSo ? `${pending.ids.length} dalab ayaa la kansalayaa, dibna looma dirayo.` : `${pending.ids.length} order(s) will be cancelled without resending.`)
+              : (isSo
+                ? `${pending.ids.length} dalab ayaa Delivered noqonaya, dib looma dirayo, dakhli iyo kharashna laguma xisaabinayo.`
+                : `${pending.ids.length} order(s) will be marked delivered without resending or counting revenue or cost.`)}
           </p>
         )}
         <textarea
@@ -344,7 +383,9 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
           </button>
           <button disabled={saving} onClick={submitAction}
             className={`flex-1 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60 ${pending.type === 'cancelled' ? 'bg-red-600' : 'bg-green-600'}`}>
-            {saving ? '...' : pending.failedOnly ? 'Approve' : (isSo ? 'Xaqiiji' : 'Confirm')}
+            {saving ? '...' : pending.failedOnly
+              ? pending.type === 'cancelled' ? (isSo ? 'Kansal' : 'Cancel orders') : pending.complete ? (isSo ? 'Dhamee' : 'Deliver') : 'Approve'
+              : (isSo ? 'Xaqiiji' : 'Confirm')}
           </button>
         </div>
       </div>
@@ -358,8 +399,12 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
           {isSo ? 'Dib u dir dalabka' : 'Resend order'}
         </div>
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          {isSo ? 'Ma hubtaa inaad dalabkan u dirayso' : 'Are you sure you want to resend this order to'}{' '}
-          <span className="font-bold">{retryTarget.phone ? `+252${retryTarget.phone}` : ''}</span>?
+          {retryTarget.failedOnly
+            ? (isSo
+              ? `Ma hubtaa inaad dib u dirayso ${retryTarget.ids.length} dalab oo la doortay?`
+              : `Resend the ${retryTarget.ids.length} selected order(s)?`)
+            : <>{isSo ? 'Ma hubtaa inaad dalabkan u dirayso' : 'Are you sure you want to resend this order to'}{' '}
+              <span className="font-bold">{retryTarget.phone ? `+252${retryTarget.phone}` : ''}</span>?</>}
         </p>
         <div className="flex gap-2">
           <button disabled={retrying} onClick={() => setRetryTarget(null)}
@@ -380,6 +425,9 @@ export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<a
     retryDelivery,
     markDelivered,
     approveFailedOrders,
+    completeFailedOrders,
+    cancelFailedOrders,
+    retryFailedOrders,
     dialog: (<>{dialog}{retryDialog}</>),
   };
 };
