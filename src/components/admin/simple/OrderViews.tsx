@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { isNonFinancialOrder } from '@/lib/profit';
 import { startOfDay, endOfDay } from 'date-fns';
@@ -11,19 +11,21 @@ import {
   Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, User, CreditCard, RotateCcw, ChevronDown, Code, Pencil, Send,
 } from './shared';
 import { ArrowLeft } from 'lucide-react';
-import { Plus } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { AddScheduledOrderDialog } from '@/components/admin/AddScheduledOrderDialog';
 
 // ========== ORDER ACCORDION ITEM ==========
-const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions }: {
+const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions, showApprove = false }: {
   item: any; idx: number; expandedId: string | null; setExpandedId: (id: string | null) => void;
-  isSo: boolean; actions: ReturnType<typeof useOrderActions>;
+  isSo: boolean; actions: ReturnType<typeof useOrderActions>; showApprove?: boolean;
 }) => {
   const isExpanded = expandedId === item.id;
   const statusColor = item.delivery_status === 'delivered' ? 'bg-green-100 text-green-700' : item.delivery_status === 'failed' ? 'bg-red-100 text-red-700' : item.delivery_status === 'pending' ? 'bg-yellow-100 text-yellow-700' : item.status === 'cancelled' ? 'bg-gray-200 text-gray-600' : 'bg-gray-100 text-gray-600';
   const isCancellable = item.status !== 'cancelled' && item.delivery_status !== 'delivered';
   
   const isMarkable = item.status !== 'cancelled' && ['pending', 'failed'].includes(item.delivery_status);
+  const canApprove = showApprove && item.status !== 'cancelled' && item.delivery_status === 'failed';
+  const approved = item.delivery_status === 'delivered' && isNonFinancialOrder(item);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
@@ -60,6 +62,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
           isSo={isSo} id={item.id} notes={item.delivery_notes}
           rows={[
             { icon: Package, label: isSo ? 'Package' : 'Package', value: item.package_name, color: 'text-purple-500' },
+            ...(approved ? [{ icon: ShieldCheck, label: isSo ? 'Ansixinta' : 'Approval', value: isSo ? 'Approved · Xisaab kuma jiro' : 'Approved · Non-financial', color: 'text-purple-600' }] : []),
             { icon: Hash, label: 'Data', value: item.data_amount, color: 'text-cyan-500' },
             { icon: Phone, label: isSo ? 'Qaataha' : 'Receiver', value: `+252${formatPhone(item.receiver_phone)}`, color: 'text-green-500' },
             { icon: User, label: isSo ? 'Macmiilka' : 'Customer', value: `+252${formatPhone(item.customer_phone)}`, color: 'text-purple-500' },
@@ -80,8 +83,9 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
           ]}
           actions={
             <>
-              <ActionBtn onClick={() => actions.retryDelivery(item.id, item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />
-              {isMarkable && <ActionBtn onClick={() => actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
+              {!approved && <ActionBtn onClick={() => actions.retryDelivery(item.id, item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
+              {isMarkable && <ActionBtn onClick={() => canApprove ? actions.approveFailedOrders([item.id]) : actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
+              {canApprove && <ActionBtn onClick={() => actions.approveFailedOrders([item.id])} icon={ShieldCheck} label="Approve" variant="default" />}
               {isCancellable && <ActionBtn onClick={() => actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
             </>
           }
@@ -172,42 +176,110 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const requestId = useRef(0);
   const actions = useOrderActions(setOrders, isSo);
+  const isFailed = type === 'failed';
 
   const loadOrders = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     const today = new Date(); today.setHours(0, 0, 0, 0);
     let query = supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(200);
     switch (type) {
       case 'sales': query = query.gte('created_at', today.toISOString()).in('status', ['paid', 'completed']); break;
-      case 'failed': query = query.eq('delivery_status', 'failed'); break;
+      case 'failed': {
+        query = query.eq('delivery_status', 'failed');
+        if (selectedDate) {
+          // Match the local calendar date shown on the order cards; filter before limiting rows.
+          const from = new Date(`${selectedDate}T00:00:00`);
+          const to = new Date(from); to.setDate(to.getDate() + 1);
+          query = query.gte('created_at', from.toISOString()).lt('created_at', to.toISOString());
+        }
+        break;
+      }
       case 'pending': query = query.eq('delivery_status', 'pending').in('status', ['paid', 'completed']); break;
       case 'delivered': query = query.eq('delivery_status', 'delivered'); break;
     }
-    const { data } = await query;
-    setOrders(data || []);
+    const { data, error } = await query;
+    if (id !== requestId.current) return;
+    if (error) {
+      setOrders([]);
+      toast.error(isSo ? 'Dalabyada lama soo qaadi karin' : 'Could not load orders');
+    } else setOrders(data || []);
     setLoading(false);
-  }, [type]);
+  }, [type, selectedDate, isSo]);
 
-  useEffect(() => { loadOrders(); }, [loadOrders]);
+  useEffect(() => { loadOrders(); return () => { requestId.current++; }; }, [loadOrders]);
+  useEffect(() => { setSelectedIds([]); setSelectMode(false); setExpandedId(null); }, [type]);
   useRealtimeRefresh(['orders'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
 
-  const filtered = search ? orders.filter(o => o.receiver_phone?.includes(search) || o.customer_phone?.includes(search) || o.package_name?.toLowerCase().includes(search.toLowerCase())) : orders;
-  const totalRev = orders.reduce((s, o) => s + Number(o.selling_price || 0), 0);
-  const deliveredC = orders.filter(o => o.delivery_status === 'delivered').length;
-  const failedC = orders.filter(o => o.delivery_status === 'failed').length;
+  // An approved order immediately leaves the failed tab, even before realtime reload.
+  const visibleOrders = isFailed ? orders.filter(o => o.delivery_status === 'failed') : orders;
+  const filtered = search ? visibleOrders.filter(o => o.receiver_phone?.includes(search) || o.customer_phone?.includes(search) || o.package_name?.toLowerCase().includes(search.toLowerCase())) : visibleOrders;
+  const selectableIds = isFailed ? filtered.filter(o => o.status !== 'cancelled').map(o => o.id as string) : [];
+  const selectedVisible = selectableIds.filter(id => selectedIds.includes(id));
+  const allSelected = selectableIds.length > 0 && selectedVisible.length === selectableIds.length;
+  const totalRev = visibleOrders.filter(o => !isNonFinancialOrder(o)).reduce((s, o) => s + Number(o.selling_price || 0), 0);
+  const deliveredC = visibleOrders.filter(o => o.delivery_status === 'delivered').length;
+  const failedC = visibleOrders.filter(o => o.delivery_status === 'failed').length;
+
+  const changeDate = (value: string) => {
+    if (value === selectedDate) return;
+    requestId.current++;
+    setLoading(true);
+    setOrders([]);
+    setSelectedDate(value);
+    setSelectedIds([]);
+    setExpandedId(null);
+  };
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setSelectedIds([]);
+  };
 
   return (
     <div className="space-y-3">
+      {isFailed && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-0 flex-1 items-center gap-2 bg-white dark:bg-gray-800 rounded-lg px-3 py-2 border">
+            <Calendar className="w-4 h-4 shrink-0 text-gray-400" />
+            <span className="text-xs font-medium shrink-0">{isSo ? 'Taariikh' : 'Date'}</span>
+            <input aria-label={isSo ? 'Taariikhda dalabka' : 'Order date'} type="date" value={selectedDate} onChange={e => changeDate(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          </label>
+          {selectedDate && <button type="button" onClick={() => changeDate('')} className="text-xs px-2 py-2 rounded-lg border bg-white dark:bg-gray-800">{isSo ? 'Dhammaan' : 'All dates'}</button>}
+          <button type="button" aria-pressed={selectMode} onClick={() => { setSelectMode(!selectMode); setSelectedIds([]); }} className={`text-xs font-semibold px-3 py-2 rounded-lg border ${selectMode ? 'bg-purple-600 text-white' : 'bg-white dark:bg-gray-800'}`}>{selectMode ? (isSo ? 'Jooji' : 'Done') : 'Select'}</button>
+        </div>
+      )}
       <StatCardsRow cards={[
-        { label: isSo ? 'Wadarta' : 'Total', value: orders.length, icon: Package, color: 'bg-purple-500' },
+        { label: isSo ? 'Wadarta' : 'Total', value: visibleOrders.length, icon: Package, color: 'bg-purple-500' },
         { label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRev.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' },
         { label: isSo ? 'Guulaystay' : 'Delivered', value: deliveredC, icon: CheckCircle, color: 'bg-green-500' },
         { label: isSo ? 'Guuldaraystay' : 'Failed', value: failedC, icon: XCircle, color: 'bg-red-500' },
       ]} />
-      <SearchInput value={search} onChange={setSearch} placeholder={isSo ? 'Raadi lambarka ama package...' : 'Search phone or package...'} />
+      <SearchInput value={search} onChange={changeSearch} placeholder={isSo ? 'Raadi lambarka ama package...' : 'Search phone or package...'} />
+      {isFailed && selectMode && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white dark:bg-gray-800 border p-2">
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input type="checkbox" checked={allSelected} disabled={loading || !selectableIds.length} onChange={() => setSelectedIds(allSelected ? [] : selectableIds)} className="h-4 w-4 accent-purple-600" />
+            {isSo ? 'Dooro dhammaan kuwa muuqda' : 'Select all visible'}
+          </label>
+          <span className="text-xs text-gray-500">{selectedVisible.length} {isSo ? 'la doortay' : 'selected'}</span>
+          <button type="button" disabled={loading || !selectedVisible.length} onClick={() => actions.approveFailedOrders(selectedVisible)} className="ml-auto flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <ShieldCheck className="h-4 w-4" /> Approve ({selectedVisible.length})
+          </button>
+        </div>
+      )}
+      {isFailed && !loading && visibleOrders.length === 200 && <p className="text-xs text-gray-500">{isSo ? '200-kii ugu dambeeyay ayaa muuqda. Isticmaal taariikhda si aad u hesho dalabyada hore.' : 'Showing the latest 200 orders. Use the date filter for older orders.'}</p>}
       {loading ? <LazyFallback /> : filtered.length === 0 ? <EmptyState message={isSo ? 'Wax dalab ah lama helin' : 'No orders found'} /> : (
-        <div className="space-y-2">{filtered.map((item, idx) => <OrderAccordionItem key={item.id} item={item} idx={idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} />)}</div>
+        <div className="space-y-2">{filtered.map((item, idx) => (
+          <div key={item.id} className="flex items-start gap-2">
+            {isFailed && selectMode && <input type="checkbox" aria-label={`${isSo ? 'Dooro dalab' : 'Select order'} ${item.package_name} ${formatPhone(item.receiver_phone)}`} disabled={item.status === 'cancelled'} checked={selectedVisible.includes(item.id)} onChange={e => setSelectedIds(prev => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter(id => id !== item.id))} className="mt-4 h-4 w-4 shrink-0 accent-purple-600" />}
+            <div className="min-w-0 flex-1"><OrderAccordionItem item={item} idx={idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} showApprove={isFailed} /></div>
+          </div>
+        ))}</div>
       )}
       {actions.dialog}
     </div>
