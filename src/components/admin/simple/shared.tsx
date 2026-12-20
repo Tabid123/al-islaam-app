@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
-  Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
+  ShieldCheck, Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
   CheckCircle, XCircle, Package, Users, UserPlus, Smartphone, Ban, Globe, Pencil, Power, Trash2, Eye, RotateCcw,
   Plus, Image, Star, CreditCard, Settings, Code, ChevronDown, User, Send,
 } from 'lucide-react';
@@ -287,13 +287,16 @@ export const useOrderActions = (
     const changes = pending.type === 'cancelled'
       ? { status: 'cancelled', delivery_status: 'cancelled', ...audit }
       : { delivery_status: 'delivered', delivered_at: now, ...audit };
-    let query = supabase.from('orders').update(changes).in('id', pending.ids);
-    // Never change a cancelled order or one that has been retried/delivered since selection.
-    if (pending.failedOnly) query = query.eq('delivery_status', 'failed').neq('status', 'cancelled');
-    const { data, error } = await query.select('id');
+    const changed = new Set<string>();
+    for (const id of pending.ids) {
+      const {data, error} = await (supabase as any).rpc('al_admin_resolve', {
+        p_id: id, p_expected: pending.failedOnly ? 'failed' : 'pending',
+        p_cancel: pending.type === 'cancelled', p_reason: reason.trim(),
+      });
+      if (data?.success) changed.add(id);
+      else if (pending.ids.length === 1) toast.error(error?.message || data?.message || 'Tallaabada lama kaydin');
+    }
     setSaving(false);
-    if (error) { toast.error(isSo ? 'Tallaabada lama kaydin' : 'Could not save action'); return; }
-    const changed = new Set((data || []).map(row => row.id));
     setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, ...changes } : o));
     if (changed.size) {
       if (pending.failedOnly) onFailedOrdersChanged?.([...changed]);
@@ -331,13 +334,20 @@ export const useOrderActions = (
         return;
       }
     }
-    // Reuse the existing resend path on the SAME orders, without creating duplicates.
-    let query = supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).in('id', ids);
-    if (failedOnly) query = query.eq('delivery_status', 'failed').neq('status', 'cancelled');
-    const { data, error } = await query.select('id');
+    const changed = new Set<string>();
+    // A status-only update cannot reset a failed device queue.
+    const { data: rows, error } = await supabase.from('orders')
+      .select('id, receiver_phone').in('id', ids).eq('delivery_status', 'failed');
+    if (error) { setRetrying(false); toast.error(error.message); return; }
+    for (const row of rows || []) {
+      const phone = (ids.length === 1 && retryTarget.phone || row.receiver_phone || '').replace(/\D/g,'').replace(/^252(?=\d{9}$)/,'');
+      const result = await (supabase as any).rpc('admin_retry_existing_order', {
+        p_order_id: row.id, p_receiver_phone: phone,
+      });
+      if (result.data?.success && result.data.queue_id) changed.add(row.id);
+      else if (ids.length === 1) toast.error(result.error?.message || 'Dib u dirista lama xaqiijin');
+    }
     setRetrying(false);
-    if (error) { toast.error(isSo ? 'Dib u dirista lama kaydin' : 'Could not queue resend'); return; }
-    const changed = new Set((data || []).map(row => row.id));
     setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
     setRetryTarget(null);
     if (changed.size) {
@@ -406,6 +416,11 @@ export const useOrderActions = (
             : <>{isSo ? 'Ma hubtaa inaad dalabkan u dirayso' : 'Are you sure you want to resend this order to'}{' '}
               <span className="font-bold">{retryTarget.phone ? `+252${retryTarget.phone}` : ''}</span>?</>}
         </p>
+        {retryTarget.ids.length === 1 && retryTarget.phone !== undefined && (
+          <input aria-label={isSo ? 'Qaataha' : 'Receiver'} type="tel" value={retryTarget.phone}
+            disabled={retrying} className="w-full p-2 border rounded-lg bg-transparent"
+            onChange={e => setRetryTarget({...retryTarget, phone: e.target.value})} />
+        )}
         <div className="flex gap-2">
           <button disabled={retrying} onClick={() => setRetryTarget(null)}
             className="flex-1 py-2 rounded-lg text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
@@ -460,3 +475,20 @@ export const ProviderFilterRow = ({ providers, activeId, onSelect, activeColor =
     })}
   </div>
 );
+
+
+export function OrderButtons({item, actions, isSo}: {
+  item: {id?: string; status: string | null; delivery_status: string | null; receiver_phone?: string};
+  actions: ReturnType<typeof useOrderActions>; isSo: boolean;
+}) {
+  const {id, status, delivery_status} = item;
+  if (!id || !['paid','completed','payment_confirmed','failed'].includes(status || '')) return null;
+  const failed = delivery_status === 'failed';
+  if (!failed && delivery_status !== 'pending') return null;
+  return <>
+    {failed && <ActionBtn onClick={() => actions.retryFailedOrders([id], item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
+    <ActionBtn onClick={() => failed ? actions.completeFailedOrders([id]) : actions.markDelivered(id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Complete'} variant="success" />
+    {failed && <ActionBtn onClick={() => actions.approveFailedOrders([id])} icon={ShieldCheck} label="Approve" />}
+    <ActionBtn onClick={() => failed ? actions.cancelFailedOrders([id]) : actions.cancelOrder(id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />
+  </>;
+}

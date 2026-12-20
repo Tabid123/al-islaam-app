@@ -5,7 +5,7 @@ export type ReceiptRow = {
   ledger_id: string; source_kind: string; id: string; tx_id: string | null; status: string | null; amount: number;
   sender_phone?: string; receiver_sim?: string | null; created_at: string | null; paymentProvider?: string;
   sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
-  order: { id?: string; status: string | null; delivery_status: string | null;
+  order: { id?: string; delivery_notes?: string | null; status: string | null; delivery_status: string | null;
     receiver_phone?: string; package_name?: string; accounting_excluded?: boolean; manual_action_type?: string | null; manual_action_at?: string | null; manual_action_note?: string | null; manual_action_email?: string | null; provider?: { provider_name: string } | null } | null;
 };
 

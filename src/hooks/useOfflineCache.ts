@@ -64,7 +64,7 @@ export const useOfflineCache = () => {
       if (providers) {
         const allPackages: any = {};
         for (const provider of providers) {
-          const { data: packages } = await supabase.rpc('get_public_packages', { 
+          const { data: packages } = await supabase.rpc('al_catalog', {
             p_provider_id: provider.id 
           });
           if (packages) {
@@ -219,7 +219,7 @@ export const useOfflineCache = () => {
           const providers = JSON.parse(providersStr);
           const allPackages: any = {};
           for (const provider of providers) {
-            const { data } = await supabase.rpc('get_public_packages', { p_provider_id: provider.id });
+            const { data } = await supabase.rpc('al_catalog', { p_provider_id: provider.id });
             if (data) {
               allPackages[provider.id] = data;
               queryClient.setQueryData(['packages', provider.id], data);

@@ -109,7 +109,7 @@ const ProviderSelection = () => {
         queryClient.prefetchQuery({
           queryKey: ['packages', p.id],
           queryFn: async () => {
-            const { data, error } = await supabase.rpc('get_public_packages', { p_provider_id: p.id });
+            const { data, error } = await supabase.rpc('al_catalog', { p_provider_id: p.id });
             if (error) throw error;
             return data || [];
           },

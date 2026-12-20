@@ -1,3 +1,4 @@
+import { OrderButtons, useOrderActions } from './shared';
 // @ts-nocheck
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -55,7 +56,7 @@ interface OrderDetail {
   is_flow?: boolean;
   deliveries: DeliveryQueueItem[];
   device_name?: string;
-  sim_number?: string;
+  sim_number?: string | null;
   source: 'online' | 'offline' | 'autotop';
 }
 
@@ -100,6 +101,7 @@ function computeRange(period: 'today' | 'week' | 'month' | 'year', range?: DateR
 
 export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
   const [orders, setOrders] = useState<OrderDetail[]>([]);
+  const actions = useOrderActions(setOrders, isSo);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'delivered' | 'failed'>('all');
@@ -163,6 +165,8 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
           isUssdFlowCode(pkg?.ussd_code);
         return {
           ...o,
+          sender_phone: o.sender_phone ?? "", data_amount: o.data_amount ?? "",
+          delivery_status: o.delivery_status ?? "", provider_id: o.provider_id ?? "",
           cost_price: effectiveCost,
           provider_name: prov?.provider_name || 'Unknown',
           evoucher_rate: Number(prov?.evoucher_rate || 0),
@@ -554,16 +558,14 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                         </div>
                       )}
 
+                      {order.delivery_notes && <DetailRow label={isSo ? 'Sababta' : 'Notes'} value={order.delivery_notes} />}
                       <DetailRow label="Create Time" value={`${formatTime(order.created_at)} ${formatDate(order.created_at)}`} />
                       <DetailRow label="ID" value={order.id.slice(0, 8)} />
                     </div>
 
-                    <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700 flex gap-2">
-                      {displayStatus === 'pending' && (
-                        <button onClick={() => setConfirmAction({ kind: 'deliver', order })} className="flex items-center gap-1 px-2 py-1 bg-green-500 text-white rounded text-[10px] font-bold">
-                          <CheckCircle className="w-3 h-3" /> Dhamee
-                        </button>
-                      )}
+                    <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700 flex flex-wrap gap-2">
+                      <OrderButtons item={order} actions={actions} isSo={isSo} />
+                      {['timeout','verification_required'].includes(displayStatus) &&
                       <button onClick={() => {
                         const currentPkg = catalogPackages.find((p: any) => p.id === order.package_id);
                         setRetryPhone(order.receiver_phone || '');
@@ -573,7 +575,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                         setConfirmAction({ kind: 'retry', order });
                       }} className="flex items-center gap-1 px-2 py-1 bg-orange-500 text-white rounded text-[10px] font-bold">
                         <RotateCcw className="w-3 h-3" /> {isSo || displayStatus === 'verification_required' ? 'Dib u Dir' : 'Retry'}
-                      </button>
+                      </button>}
                     </div>
                   </>
                 )}
@@ -583,6 +585,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
         </div>
       )}
 
+      {actions.dialog}
       <AlertDialog open={!!confirmAction} onOpenChange={(o) => !o && setConfirmAction(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
