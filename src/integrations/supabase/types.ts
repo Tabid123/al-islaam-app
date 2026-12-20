@@ -755,6 +755,7 @@ export type Database = {
       data_packages_config: {
         Row: {
           category_id: string | null
+          display_category_id: string | null
           connection_type_label: string
           cost_price: number
           created_at: string
@@ -781,6 +782,7 @@ export type Database = {
         }
         Insert: {
           category_id?: string | null
+          display_category_id?: string | null
           connection_type_label?: string
           cost_price?: number
           created_at?: string
@@ -807,6 +809,7 @@ export type Database = {
         }
         Update: {
           category_id?: string | null
+          display_category_id?: string | null
           connection_type_label?: string
           cost_price?: number
           created_at?: string
@@ -2710,6 +2713,25 @@ export type Database = {
       get_public_packages: {
         Args: { p_category_id?: string; p_provider_id?: string }
         Returns: {
+          category_id: string
+          connection_type_label: string
+          data_amount: string
+          display_order: number
+          id: string
+          is_active: boolean
+          is_discovery_root: boolean
+          is_ussd_only: boolean
+          package_name: string
+          phone_prefix: string
+          provider_id: string
+          selling_price: number
+          validity_days: string
+        }[]
+      }
+      al_catalog: {
+        Args: { p_provider_id: string }
+        Returns: {
+          comparison_price: number | null
           category_id: string
           connection_type_label: string
           data_amount: string

@@ -228,7 +228,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       supabase.from('providers_config').select('id, provider_name, provider_logo, evoucher_rate').order('display_order'),
       supabase.from('package_categories').select('*').order('display_order'),
     ]);
-    setPackages(pkgRes.data || []);
+    setPackages((pkgRes.data || []).map((row: any) => ({...row, category_id: row.display_category_id ?? row.category_id})));
     setProviders(provRes.data || []);
     setCategories(catRes.data || []);
     setLoading(false);
@@ -285,7 +285,9 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     const payload: any = {
       package_name: newPkg.package_name, data_amount: newPkg.data_amount, selling_price: Number(newPkg.selling_price),
       cost_price: Number(newPkg.cost_price || 0), validity_days: newPkg.validity_days, provider_id: newPkg.provider_id,
-      category_id: newPkg.category_id || null, ussd_code: newPkg.ussd_code || null, connection_type_label: newPkg.connection_type_label,
+      ...(editingId && packages.find(p => p.id === editingId)?.provider_id === newPkg.provider_id
+        ? { display_category_id: newPkg.category_id || null }
+        : { category_id: newPkg.category_id || null, display_category_id: null }), ussd_code: newPkg.ussd_code || null, connection_type_label: newPkg.connection_type_label,
       phone_prefix: (newPkg.phone_prefix || '')
         .split(/[,\/\s]+/)
         .map(s => s.replace(/\D/g, ''))
@@ -309,7 +311,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
           : 'Error: ' + error.message);
         return;
       }
-      setPackages(prev => prev.map(p => p.id === editingId ? { ...p, ...payload } : p));
+      await loadPackages();
       toast.success(isSo ? 'Waa la cusboonaysiiyay' : 'Updated');
     } else {
       const { data, error } = await withRetry(() =>
@@ -386,6 +388,24 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
             ...(item.ussd_code ? [{ icon: Code, label: 'USSD', value: item.ussd_code, color: 'text-indigo-500' }] : []),
           ]} actions={
             <>
+              <label className="w-full text-xs">
+                {isSo ? 'U wareeji qayb kale (USSD ma beddelmayo)' : 'Move category (keep USSD)'}
+                <select className="w-full border rounded-lg p-2 bg-white dark:bg-gray-800" value={item.category_id || ''}
+                  onChange={async e => {
+                    const target = e.target.value;
+                    if (!target || target === item.category_id) return;
+                    const {data, error} = await supabase.from('data_packages_config')
+                      .update({display_category_id: target}).eq('id', item.id)
+                      .eq('provider_id', item.provider_id).select('id').single();
+                    if (error || !data) return toast.error(error?.message || 'Category lama beddelin');
+                    await loadPackages();
+                    toast.success(isSo ? 'Xirmada waa la wareejiyay' : 'Package moved');
+                  }}>
+                  <option disabled value="">{isSo ? 'Dooro qayb' : 'Select category'}</option>
+                  {categories.filter(c => c.provider_id === item.provider_id).map(c =>
+                    <option key={c.id} value={c.id}>{c.category_name}</option>)}
+                </select>
+              </label>
               <div className="flex items-center gap-1.5 mr-1">
                 <span className="text-[10px] text-gray-500">{isSo ? 'Kala horreyn' : 'Order'}</span>
                 <input
@@ -543,18 +563,18 @@ export const CategoriesCustomView = ({ isSo }: { isSo: boolean }) => {
     const [catRes, provRes, pkgRes, instRes] = await Promise.all([
       supabase.from('package_categories').select('*').order('display_order'),
       supabase.from('providers_config').select('id, provider_name, provider_logo').order('display_order'),
-      supabase.from('data_packages_config').select('id, category_id, ussd_code, package_name').order('display_order').limit(500),
+      supabase.from('data_packages_config').select('id, category_id, display_category_id, ussd_code, package_name').order('display_order').limit(500),
       supabase.from('delivery_instructions').select('id, category_id, ussd_code, code_template'),
     ]);
     setCategories(catRes.data || []);
     setProviders(provRes.data || []);
-    setPackages(pkgRes.data || []);
+    setPackages((pkgRes.data || []).map((row: any) => ({...row, category_id: row.display_category_id ?? row.category_id})));
     setInstructions(instRes.data || []);
     setLoading(false);
   }, []);
 
   useEffect(() => { loadCategories(); }, [loadCategories]);
-  useRealtimeRefresh(['package_categories', 'delivery_instructions'], loadCategories, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useRealtimeRefresh(['package_categories', 'delivery_instructions', 'data_packages_config'], loadCategories, 800, { notify: true, lang: isSo ? 'so' : 'en' });
 
   const toggleCategory = async (id: string, currentStatus: boolean) => {
     await supabase.from('package_categories').update({ is_active: !currentStatus }).eq('id', id);

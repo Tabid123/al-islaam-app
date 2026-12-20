@@ -1,3 +1,4 @@
+import { OrderButtons, useOrderActions } from './shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -989,7 +990,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
 
       const [receiptsRes, ordersRes] = await Promise.all([
         supabase.from('payment_receipts').select('sender_phone, amount').in('sender_phone', allPhoneVariants),
-        supabase.from('orders').select('id, customer_phone, sender_phone, receiver_phone, package_name, selling_price, status, delivery_status, created_at, data_amount').or(
+        supabase.from('orders').select('id, customer_phone, sender_phone, receiver_phone, package_name, selling_price, status, delivery_status, delivery_notes, created_at, data_amount').or(
           `customer_phone.in.(${allPhoneVariants.join(',')}),sender_phone.in.(${allPhoneVariants.join(',')})`
         ).order('created_at', { ascending: false }),
       ]);
@@ -1021,6 +1022,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
     setLoading(false);
   }, []);
 
+  const actions = useOrderActions(() => { void loadBlocked(); }, isSo);
   useEffect(() => { loadBlocked(); }, [loadBlocked]);
   useRealtimeRefresh(['blocked_users'], loadBlocked, 800, { notify: true, lang: isSo ? 'so' : 'en' });
 
@@ -1083,6 +1085,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
   return (
     <div className="space-y-3">
       {/* Alert banner for blocked user order */}
+      {actions.dialog}
       {alertOrder && (
         <div className="bg-red-600 text-white rounded-xl p-3 shadow-lg animate-pulse">
           <div className="flex items-center justify-between">
@@ -1151,7 +1154,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
                         </div>
                         <div className="space-y-1.5 max-h-60 overflow-y-auto">
                           {orders.map((order: any) => (
-                            <div key={order.id} className="bg-gray-50 dark:bg-gray-700/50 rounded-lg px-3 py-2 flex items-center justify-between">
+                            <div key={order.id} className="bg-gray-50 dark:bg-gray-700/50 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between">
                               <div className="flex-1 min-w-0">
                                 <div className="text-xs font-medium text-gray-800 dark:text-white truncate">{order.package_name}</div>
                                 <div className="text-[10px] text-gray-400 flex items-center gap-2">
@@ -1162,9 +1165,13 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
                               </div>
                               <div className="flex items-center gap-2 ml-2 shrink-0">
                                 <span className="text-xs font-bold text-gray-700 dark:text-gray-200">${order.selling_price?.toFixed(2)}</span>
-                                <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${getStatusColor(order.status)}`}>
-                                  {order.status === 'delivered' ? '✓' : order.status === 'failed' || order.status === 'cancelled' ? '✗' : '⏳'}
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${getStatusColor((order.delivery_status || order.status))}`}>
+                                  {(order.delivery_status || order.status) === 'delivered' ? '✓' : (order.delivery_status || order.status) === 'failed' || (order.delivery_status || order.status) === 'cancelled' ? '✗' : '⏳'}
                                 </span>
+                              </div>
+                              <div className="w-full flex flex-wrap gap-1">
+                                {order.delivery_notes && <span className="w-full text-xs">{order.delivery_notes}</span>}
+                                <OrderButtons item={order} actions={actions} isSo={isSo} />
                               </div>
                             </div>
                           ))}

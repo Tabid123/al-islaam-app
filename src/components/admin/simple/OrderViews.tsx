@@ -1,3 +1,4 @@
+import { OrderButtons } from './shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { isNonFinancialOrder } from '@/lib/profit';
@@ -15,16 +16,12 @@ import { Plus, ShieldCheck } from 'lucide-react';
 import { AddScheduledOrderDialog } from '@/components/admin/AddScheduledOrderDialog';
 
 // ========== ORDER ACCORDION ITEM ==========
-const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions, showApprove = false }: {
+const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions }: {
   item: any; idx: number; expandedId: string | null; setExpandedId: (id: string | null) => void;
-  isSo: boolean; actions: ReturnType<typeof useOrderActions>; showApprove?: boolean;
+  isSo: boolean; actions: ReturnType<typeof useOrderActions>;
 }) => {
   const isExpanded = expandedId === item.id;
   const statusColor = item.delivery_status === 'delivered' ? 'bg-green-100 text-green-700' : item.delivery_status === 'failed' ? 'bg-red-100 text-red-700' : item.delivery_status === 'pending' ? 'bg-yellow-100 text-yellow-700' : item.status === 'cancelled' ? 'bg-gray-200 text-gray-600' : 'bg-gray-100 text-gray-600';
-  const isCancellable = item.status !== 'cancelled' && item.delivery_status !== 'delivered';
-  
-  const isMarkable = item.status !== 'cancelled' && ['pending', 'failed'].includes(item.delivery_status);
-  const canApprove = showApprove && item.status !== 'cancelled' && item.delivery_status === 'failed';
   const approved = item.delivery_status === 'delivered' && isNonFinancialOrder(item);
 
   return (
@@ -81,14 +78,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
               item.payment_source === 'manual' ? 'Manual' :
               item.payment_source, color: 'text-indigo-500' }] : []),
           ]}
-          actions={
-            <>
-              {!approved && <ActionBtn onClick={() => canApprove ? actions.retryFailedOrders([item.id], item.receiver_phone) : actions.retryDelivery(item.id, item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
-              {isMarkable && <ActionBtn onClick={() => canApprove ? actions.completeFailedOrders([item.id]) : actions.markDelivered(item.id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Deliver'} variant="success" />}
-              {canApprove && <ActionBtn onClick={() => actions.approveFailedOrders([item.id])} icon={ShieldCheck} label="Approve" variant="default" />}
-              {isCancellable && <ActionBtn onClick={() => canApprove ? actions.cancelFailedOrders([item.id]) : actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
-            </>
-          }
+          actions={<OrderButtons item={item} actions={actions} isSo={isSo} />}
         />
       )}
     </div>
@@ -122,7 +112,7 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
   useRealtimeRefresh(['orders'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
 
   const filtered = orders.filter(o => {
-    if (statusFilter === 'pending') return o.delivery_status === 'pending' && (o.status === 'paid' || o.status === 'completed');
+    if (statusFilter === 'pending') return o.delivery_status === 'pending' && (['paid','completed','payment_confirmed'].includes(o.status));
     if (statusFilter === 'delivered') return o.delivery_status === 'delivered';
     if (statusFilter === 'failed') return o.delivery_status === 'failed';
     if (statusFilter === 'cancelled') return o.status === 'cancelled';
@@ -130,9 +120,9 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
   }).filter(o => !searchQuery || o.receiver_phone?.includes(searchQuery) || o.customer_phone?.includes(searchQuery) || o.package_name?.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const deliveredCount = orders.filter(o => o.delivery_status === 'delivered').length;
-  const pendingCount = orders.filter(o => o.delivery_status === 'pending' && (o.status === 'paid' || o.status === 'completed')).length;
+  const pendingCount = orders.filter(o => o.delivery_status === 'pending' && (['paid','completed','payment_confirmed'].includes(o.status))).length;
   const failedCount = orders.filter(o => o.delivery_status === 'failed').length;
-  const totalRevenue = orders.filter(o => (o.status === 'paid' || o.status === 'completed') && !isNonFinancialOrder(o)).reduce((s, o) => s + Number(o.selling_price || 0), 0);
+  const totalRevenue = orders.filter(o => (['paid','completed','payment_confirmed'].includes(o.status)) && !isNonFinancialOrder(o)).reduce((s, o) => s + Number(o.selling_price || 0), 0);
   const navigateDate = (dir: number) => { const d = new Date(selectedDate); d.setDate(d.getDate() + dir); setSelectedDate(d.toISOString().split('T')[0]); };
   const isToday = selectedDate === new Date().toISOString().split('T')[0];
 
@@ -203,7 +193,7 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
         }
         break;
       }
-      case 'pending': query = query.eq('delivery_status', 'pending').in('status', ['paid', 'completed']); break;
+      case 'pending': query = query.eq('delivery_status', 'pending').in('status', ['paid', 'completed', 'payment_confirmed']); break;
       case 'delivered': query = query.eq('delivery_status', 'delivered'); break;
     }
     const { data, error } = await query;
@@ -291,7 +281,7 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
         <div className="space-y-2">{filtered.map((item, idx) => (
           <div key={item.id} className="flex items-start gap-2">
             {isFailed && selectMode && <input type="checkbox" aria-label={`${isSo ? 'Dooro dalab' : 'Select order'} ${item.package_name} ${formatPhone(item.receiver_phone)}`} disabled={item.status === 'cancelled'} checked={selectedVisible.includes(item.id)} onChange={e => setSelectedIds(prev => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter(id => id !== item.id))} className="mt-4 h-4 w-4 shrink-0 accent-purple-600" />}
-            <div className="min-w-0 flex-1"><OrderAccordionItem item={item} idx={idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} showApprove={isFailed} /></div>
+            <div className="min-w-0 flex-1"><OrderAccordionItem item={item} idx={idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} /></div>
           </div>
         ))}</div>
       )}
@@ -354,15 +344,6 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
     const { error } = await supabase.from('orders').update({ scheduled_for: null }).eq('id', id);
     if (error) { toast.error(isSo ? 'Khalad' : 'Failed'); return; }
     toast.success(isSo ? 'Waa la bilaabay' : 'Triggered');
-    loadOrders();
-  };
-
-  const resend = async (id: string) => {
-    const { error } = await supabase.from('orders')
-      .update({ scheduled_for: null, status: 'paid', delivery_status: 'pending', delivered_at: null })
-      .eq('id', id);
-    if (error) { toast.error(isSo ? 'Khalad' : 'Failed'); return; }
-    toast.success(isSo ? 'Dib ayaa loo diray' : 'Resent');
     loadOrders();
   };
 
@@ -456,10 +437,11 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
                     ]}
                     actions={
                       <div className="flex flex-wrap items-center gap-2">
-                        <ActionBtn onClick={() => openEdit(item)} icon={Pencil} label={isSo ? 'Beddel waqtiga' : 'Edit time'} />
-                        {isCancellable && <ActionBtn onClick={() => runNow(item.id)} icon={RotateCcw} label={isSo ? 'Hadda dir' : 'Send now'} variant="success" />}
-                        <ActionBtn onClick={() => resend(item.id)} icon={Send} label={isSo ? 'Dib u dir' : 'Resend'} variant="warning" />
-                        {isCancellable && <ActionBtn onClick={() => actions.cancelOrder(item.id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
+                        {isCancellable && item.delivery_status === 'pending' && <>
+                          <ActionBtn onClick={() => openEdit(item)} icon={Pencil} label={isSo ? 'Beddel waqtiga' : 'Edit time'} />
+                          <ActionBtn onClick={() => runNow(item.id)} icon={RotateCcw} label={isSo ? 'Hadda dir' : 'Send now'} variant="success" />
+                        </>}
+                        <OrderButtons item={item} actions={actions} isSo={isSo} />
                       </div>
                     }
 

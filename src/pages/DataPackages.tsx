@@ -27,7 +27,7 @@ interface DataPackage {
   data_amount: string;
   validity_days: string;
   selling_price: number;
-  cost_price: number;
+  comparison_price: number;
   is_active: boolean;
   category_id: string | null;
   connection_type_label: string;
@@ -37,7 +37,7 @@ interface DataPackage {
 
 const normalizePackage = (pkg: any): DataPackage => {
   const sellingPrice = Number(pkg?.selling_price ?? pkg?.price ?? 0);
-  const costPrice = Number(pkg?.cost_price ?? pkg?.purchase_price ?? sellingPrice);
+  const comparisonPrice = Number(pkg?.comparison_price ?? 0);
 
   return {
     ...pkg,
@@ -46,7 +46,7 @@ const normalizePackage = (pkg: any): DataPackage => {
     data_amount: String(pkg?.data_amount ?? pkg?.data ?? ''),
     validity_days: String(pkg?.validity_days ?? pkg?.validity ?? ''),
     selling_price: Number.isFinite(sellingPrice) ? sellingPrice : 0,
-    cost_price: Number.isFinite(costPrice) ? costPrice : 0,
+    comparison_price: Number.isFinite(comparisonPrice) ? comparisonPrice : 0,
     is_active: pkg?.is_active !== false,
     category_id: pkg?.category_id ?? null,
     connection_type_label: String(pkg?.connection_type_label ?? 'Mobile Internet'),
@@ -206,7 +206,7 @@ const DataPackages = () => {
             p.provider_name.toLowerCase() === provider?.toLowerCase()
           );
           if (prov) {
-            const { data, error } = await supabase.rpc('get_public_packages_safe', { p_provider_id: prov.id });
+            const { data, error } = await supabase.rpc('al_catalog', { p_provider_id: prov.id });
             if (error) return cachedPackages;
             return Array.isArray(data) ? data.map(normalizePackage) : [];
           }
@@ -214,7 +214,7 @@ const DataPackages = () => {
         return cachedPackages;
       }
       
-      const { data, error } = await supabase.rpc('get_public_packages_safe', { p_provider_id: provider });
+      const { data, error } = await supabase.rpc('al_catalog', { p_provider_id: provider });
             if (error) return cachedPackages;
              return Array.isArray(data) ? data.map(normalizePackage) : [];
     },
@@ -560,9 +560,9 @@ const DataPackages = () => {
                 <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>
               </div>
               <div className="text-right">
-                <span className="text-sm text-destructive line-through mr-2">
-                  ${formatPrice(pkg.cost_price)}
-                </span>
+                {pkg.comparison_price > pkg.selling_price && <span className="text-sm text-destructive line-through mr-2">
+                  ${formatPrice(pkg.comparison_price)}
+                </span>}
                 <span className={`text-2xl font-bold ${getBrandColor(providerName)}`}>${formatPrice(pkg.selling_price)}</span>
               </div>
             </div>
