@@ -181,7 +181,7 @@ returns table(id uuid,package_name text,data_amount text,validity_days text,sell
  connection_type_label text,category_id uuid,provider_id uuid,display_order integer,
  phone_prefix text,is_ussd_only boolean,is_discovery_root boolean,is_active boolean,comparison_price numeric)
 language sql stable security definer set search_path='' as $$
- select p.*,case when d.cost_price>p.selling_price then d.cost_price end
+ select p.*,d.cost_price
  from public.get_public_packages(p_provider_id,null) p join public.data_packages_config d on d.id=p.id
  where p.provider_id=p_provider_id order by p.display_order
 $$;
