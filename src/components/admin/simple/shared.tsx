@@ -111,9 +111,10 @@ export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; lab
 const ResendCard = ({ title, status, children }: {
   title: string; status?: string | null; children: React.ReactNode;
 }) => {
+  const [open, setOpen] = useState(false);
   return (
     <div className="bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 overflow-hidden">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
         className="w-full flex items-center justify-between px-2 py-2 text-left active:bg-orange-100/60 dark:active:bg-orange-900/40">
         <span className="text-[11px] text-orange-600 font-semibold">
           🔁 {title}
@@ -130,15 +131,14 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
   orderId?: string | null; isSo: boolean;
   result?: { status?: string | null; response?: string | null; at?: string | null } | null;
 }) => {
-  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null }[]>([]);
-  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null; result_status: string | null; result_response: string | null; result_at: string | null }[]>([]);
   useEffect(() => {
     let cancelled = false;
     setEntries([]);
     if (!orderId) return;
     const load = async () => {
       const { data, error } = await (supabase as any).from('admin_order_retry_audit')
-        .select('id,requested_at,requested_by,requested_email').eq('order_id', orderId)
+        .select('id,requested_at,requested_by,requested_email,result_status,result_response,result_at').eq('order_id', orderId)
         .order('requested_at', { ascending: true }).limit(20);
       if (!cancelled && !error) setEntries(data || []);
     };
@@ -156,17 +156,20 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
     <div className="mt-2 space-y-2">
       {entries.map((entry, i) => {
         const isLatest = i === entries.length - 1;
+        const own = entry.result_status
+          ? { status: entry.result_status, response: entry.result_response, at: entry.result_at }
+          : isLatest ? result : null;
         return (
           <ResendCard key={entry.id}
             title={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`}
-            status={isLatest ? result?.status : null}>
+            status={own?.status}>
             <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Dib u Dirka' : 'Resent at'} value={fmt(entry.requested_at)} color="text-orange-500" />
             <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resent by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
-            {isLatest && result?.status && (
+            {own?.status && (
               <div className="pt-1 border-t border-orange-200/70 dark:border-orange-800/70 space-y-0.5">
-                <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(result.status)} color="text-green-600" />
-                {result.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(result.response)}"</p>}
-                {result.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(result.at)} color="text-orange-500" />}
+                <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(own.status)} color="text-green-600" />
+                {own.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(own.response)}"</p>}
+                {own.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(own.at)} color="text-orange-500" />}
               </div>
             )}
           </ResendCard>
