@@ -56,7 +56,8 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
       </button>
       {isExpanded && (
         <InvoiceAccordionContent
-          isSo={isSo} id={item.id} notes={item.delivery_notes}
+          isSo={isSo} id={item.id} orderId={item.id} notes={item.delivery_notes}
+          retryResult={{ status: item.delivery_status, response: item.delivery_notes, at: item.delivered_at || item.updated_at }}
           rows={[
             { icon: Package, label: isSo ? 'Package' : 'Package', value: item.package_name, color: 'text-purple-500' },
             ...(approved ? [{ icon: ShieldCheck, label: isSo ? 'Ansixinta' : 'Approval', value: isSo ? 'Approved · Xisaab kuma jiro' : 'Approved · Non-financial', color: 'text-purple-600' }] : []),
