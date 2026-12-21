@@ -111,6 +111,7 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
   result?: { status?: string | null; response?: string | null; at?: string | null } | null;
 }) => {
   const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null }[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setEntries([]);
@@ -132,8 +133,17 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   });
   return (
-    <div className="mt-2 p-2 bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 space-y-1.5">
-      <div className="text-[10px] text-orange-600 font-medium">🔁 {isSo ? 'Dib u Dirista' : 'Resends'}</div>
+    <div className="mt-2 bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 overflow-hidden">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="w-full flex items-center justify-between px-2 py-2 text-left active:bg-orange-100/60 dark:active:bg-orange-900/40">
+        <span className="text-[11px] text-orange-600 font-semibold">
+          🔁 {isSo ? 'Dib u Dirista' : 'Resends'} ({entries.length})
+          {result?.status && <span className="ml-1.5 font-medium text-orange-500">· {formatVerificationStatus(result.status)}</span>}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-orange-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+      <div className="px-2 pb-2 space-y-1.5">
       {entries.map((entry, i) => (
         <div key={entry.id} className="space-y-0.5">
           <InvoiceRow icon={RotateCcw} label={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`} value={fmt(entry.requested_at)} color="text-orange-500" />
@@ -146,6 +156,8 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
           {result.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(result.response)}"</p>}
           {result.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(result.at)} color="text-orange-500" />}
         </div>
+      )}
+      </div>
       )}
     </div>
   );
