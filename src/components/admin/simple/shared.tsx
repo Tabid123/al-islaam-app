@@ -288,13 +288,14 @@ export const useOrderActions = (
       ? { status: 'cancelled', delivery_status: 'cancelled', ...audit }
       : { delivery_status: 'delivered', delivered_at: now, ...audit };
     const changed = new Set<string>();
+    let firstError = '';
     for (const id of pending.ids) {
       const {data, error} = await (supabase as any).rpc('al_admin_resolve', {
         p_id: id, p_expected: pending.failedOnly ? 'failed' : 'pending',
         p_cancel: pending.type === 'cancelled', p_reason: reason.trim(),
       });
       if (data?.success) changed.add(id);
-      else if (pending.ids.length === 1) toast.error(error?.message || data?.message || 'Tallaabada lama kaydin');
+      else if (!firstError) firstError = error?.message || data?.message || '';
     }
     setSaving(false);
     setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, ...changes } : o));
@@ -308,7 +309,14 @@ export const useOrderActions = (
       toast.success(message);
     }
     if (changed.size < pending.ids.length) {
-      toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
+      const unchanged = pending.ids.length - changed.size;
+      if (firstError) {
+        toast.error(pending.ids.length === 1
+          ? firstError
+          : isSo ? `${unchanged} dalab lama bedelin: ${firstError}` : `${unchanged} order(s) not changed: ${firstError}`);
+      } else {
+        toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
+      }
     }
     setPending(null);
   };
@@ -335,17 +343,23 @@ export const useOrderActions = (
       }
     }
     const changed = new Set<string>();
+    let firstError = '';
     // A status-only update cannot reset a failed device queue.
     const { data: rows, error } = await supabase.from('orders')
       .select('id, receiver_phone').in('id', ids).eq('delivery_status', 'failed');
     if (error) { setRetrying(false); toast.error(error.message); return; }
+    if ((rows || []).length < ids.length) {
+      firstError = isSo
+        ? 'Xaaladda dalabku way is beddeshay; bogga cusbooneysii oo mar kale isku day.'
+        : 'The order status has changed; refresh the page and try again.';
+    }
     for (const row of rows || []) {
       const phone = (ids.length === 1 && retryTarget.phone || row.receiver_phone || '').replace(/\D/g,'').replace(/^252(?=\d{9}$)/,'');
       const result = await (supabase as any).rpc('admin_retry_existing_order', {
         p_order_id: row.id, p_receiver_phone: phone,
       });
       if (result.data?.success && result.data.queue_id) changed.add(row.id);
-      else if (ids.length === 1) toast.error(result.error?.message || 'Dib u dirista lama xaqiijin');
+      else if (!firstError) firstError = result.error?.message || '';
     }
     setRetrying(false);
     setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
@@ -355,7 +369,14 @@ export const useOrderActions = (
       toast.success(isSo ? `${changed.size} dalab dib u diris ayaa loo gudbiyay` : `${changed.size} order(s) queued for resend`);
     }
     if (changed.size < ids.length) {
-      toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
+      const unchanged = ids.length - changed.size;
+      if (firstError) {
+        toast.error(ids.length === 1
+          ? firstError
+          : isSo ? `${unchanged} dalab lama bedelin: ${firstError}` : `${unchanged} order(s) not changed: ${firstError}`);
+      } else {
+        toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
+      }
     }
   };
 
