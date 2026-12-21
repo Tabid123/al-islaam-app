@@ -1,4 +1,4 @@
-import { OrderButtons, useOrderActions } from './shared';
+import { OrderButtons, useOrderActions, OrderRetryAudit } from './shared';
 // @ts-nocheck
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -129,7 +129,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
           .gte('created_at', startISO).lt('created_at', endISO)
           .order('created_at', { ascending: false }).limit(500),
         supabase.from('delivery_queue')
-          .select('id, order_id, ussd_code, provider_response, sim_slot, android_device_id, status, created_at, provider_name, receiver_phone, package_code, pin_code')
+          .select('id, order_id, ussd_code, provider_response, error_message, sim_slot, android_device_id, status, attempts, created_at, completed_at, dispatched_at, last_attempt_at, provider_name, receiver_phone, package_code, pin_code')
           .gte('created_at', startISO).lt('created_at', endISO),
         supabase.from('providers_config').select('id, provider_name, evoucher_rate').eq('is_active', true).order('display_order'),
         supabase.from('android_devices').select('device_id, device_name, sim_number, sim2_number'),
@@ -559,6 +559,14 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                       )}
 
                       {order.delivery_notes && <DetailRow label={isSo ? 'Sababta' : 'Notes'} value={order.delivery_notes} />}
+                      <OrderRetryAudit orderId={order.id} isSo={isSo} result={(() => {
+                        const latest = [...order.deliveries].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+                        return latest ? {
+                          status: latest.status,
+                          response: latest.provider_response || latest.error_message,
+                          at: latest.completed_at || latest.last_attempt_at || latest.dispatched_at,
+                        } : { status: order.delivery_status, response: order.delivery_notes, at: order.delivered_at };
+                      })()} />
                       <DetailRow label="Create Time" value={`${formatTime(order.created_at)} ${formatDate(order.created_at)}`} />
                       <DetailRow label="ID" value={order.id.slice(0, 8)} />
                     </div>

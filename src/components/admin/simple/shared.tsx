@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
   ShieldCheck, Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
@@ -102,13 +102,64 @@ export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; lab
   </div>
 );
 
+
+// ========== RESEND AUDIT ==========
+// Shows who resent an order, when, and the latest resend result. Audit rows
+// are written server-side by record_admin_order_retry inside the retry RPC.
+export const OrderRetryAudit = ({ orderId, isSo, result }: {
+  orderId?: string | null; isSo: boolean;
+  result?: { status?: string | null; response?: string | null; at?: string | null } | null;
+}) => {
+  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setEntries([]);
+    if (!orderId) return;
+    const load = async () => {
+      const { data, error } = await (supabase as any).from('admin_order_retry_audit')
+        .select('id,requested_at,requested_by,requested_email').eq('order_id', orderId)
+        .order('requested_at', { ascending: true }).limit(20);
+      if (!cancelled && !error) setEntries(data || []);
+    };
+    const refresh = (event: Event) => { if ((event as CustomEvent).detail === orderId) void load(); };
+    void load();
+    window.addEventListener('admin-order-retry-recorded', refresh);
+    return () => { cancelled = true; window.removeEventListener('admin-order-retry-recorded', refresh); };
+  }, [orderId]);
+  if (!entries.length) return null;
+  const fmt = (value: string) => new Date(value).toLocaleString('en-GB', {
+    timeZone: 'Africa/Mogadishu', day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+  });
+  return (
+    <div className="mt-2 p-2 bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 space-y-1.5">
+      <div className="text-[10px] text-orange-600 font-medium">🔁 {isSo ? 'Dib u Dirista' : 'Resends'}</div>
+      {entries.map((entry, i) => (
+        <div key={entry.id} className="space-y-0.5">
+          <InvoiceRow icon={RotateCcw} label={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`} value={fmt(entry.requested_at)} color="text-orange-500" />
+          <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resent by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
+        </div>
+      ))}
+      {result?.status && (
+        <div className="pt-1 border-t border-orange-200/70 dark:border-orange-800/70 space-y-0.5">
+          <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(result.status)} color="text-green-600" />
+          {result.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(result.response)}"</p>}
+          {result.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(result.at)} color="text-orange-500" />}
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ========== INVOICE ACCORDION CONTENT ==========
-export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
+export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo, orderId, retryResult }: {
   rows: { icon: any; label: string; value: string; color: string }[];
   notes?: string | null;
   id: string;
   actions?: React.ReactNode;
   isSo: boolean;
+  orderId?: string | null;
+  retryResult?: { status?: string | null; response?: string | null; at?: string | null } | null;
 }) => {
   const providerMessages = useProviderResponseMessages();
   const matched = matchProviderMessage(notes, providerMessages, isSo);
@@ -124,6 +175,7 @@ export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo }: {
           <InvoiceRow key={ri} {...row} />
         ))}
       </div>
+      {orderId && <OrderRetryAudit orderId={orderId} isSo={isSo} result={retryResult} />}
       {matched && (
         <div className="mt-2 p-2 bg-rose-50 dark:bg-rose-900/20 rounded-lg border border-rose-200 dark:border-rose-800">
           <div className="text-[10px] text-rose-600 font-medium mb-0.5">
@@ -366,6 +418,7 @@ export const useOrderActions = (
     setRetryTarget(null);
     if (changed.size) {
       if (failedOnly) onFailedOrdersChanged?.([...changed]);
+      changed.forEach(id => window.dispatchEvent(new CustomEvent('admin-order-retry-recorded', { detail: id })));
       toast.success(isSo ? `${changed.size} dalab dib u diris ayaa loo gudbiyay` : `${changed.size} order(s) queued for resend`);
     }
     if (changed.size < ids.length) {
