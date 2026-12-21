@@ -208,7 +208,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '' });
+  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false });
 
   const parseSecretPrices = (raw: string): number[] => Array.from(new Set(
     String(raw || '')
@@ -325,6 +325,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       somlink_bundle_id: newPkg.somlink_bundle_id ? Number(newPkg.somlink_bundle_id) : null,
       secret_prices: secretPrices,
       secret_price: secretPrices[0] ?? null,
+      is_discovery_root: Boolean(newPkg.is_discovery_root),
     };
     if (editingId) {
       const { error } = await withRetry(() =>
@@ -351,7 +352,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       setPackages(prev => [data, ...prev]);
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
     }
-    setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '' });
+    setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false });
     setShowAdd(false); setEditingId(null);
   };
 
@@ -365,8 +366,26 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       menu1: item.menu1 || '', menu2: item.menu2 || '', sim_password: item.sim_password || '',
       somlink_bundle_id: item.somlink_bundle_id != null ? String(item.somlink_bundle_id) : '',
       secret_prices: secretPricesOf(item).join(', '),
+      is_discovery_root: Boolean(item.is_discovery_root),
     });
     setShowAdd(true); setExpandedId(null);
+  };
+
+  const duplicatePkg = (item: any) => {
+    setEditingId(null);
+    setNewPkg({
+      package_name: item.package_name || '', data_amount: item.data_amount || '', selling_price: String(item.selling_price || ''),
+      cost_price: String(item.cost_price || ''), validity_days: item.validity_days || '30', provider_id: item.provider_id || '',
+      category_id: item.category_id || '', ussd_code: item.ussd_code || '', connection_type_label: item.connection_type_label || 'Data',
+      phone_prefix: item.phone_prefix || '',
+      menu1: item.menu1 || '', menu2: item.menu2 || '', sim_password: item.sim_password || '',
+      somlink_bundle_id: item.somlink_bundle_id != null ? String(item.somlink_bundle_id) : '',
+      secret_prices: secretPricesOf(item).join(', '),
+      is_discovery_root: Boolean(item.is_discovery_root),
+    });
+    setShowAdd(true); setExpandedId(null);
+    toast.success(isSo ? 'Nuqul waa la diyaariyay — qiimaha/magaca beddel kadibna Add dheh' : 'Copy ready — change name/price then Add');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const providerFiltered = providerFilter === 'all' ? packages : packages.filter(p => p.provider_id === providerFilter);
@@ -393,6 +412,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="font-bold text-sm text-purple-600">${Number(item.selling_price).toFixed(2)}</span>
+            {item.is_discovery_root && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">Maamuus *212*</span>}
             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${item.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{item.is_active ? 'On' : 'Off'}</span>
             <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
           </div>
@@ -458,6 +478,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
                   : (isSo ? 'Cost price: macaamiisha wuu u muuqdaa' : 'Cost price: visible to customers')}
               </span>
               <ActionBtn onClick={() => startEditPkg(item)} icon={Pencil} label={isSo ? 'Beddel' : 'Edit'} />
+              <ActionBtn onClick={() => duplicatePkg(item)} icon={Plus} label={isSo ? 'Nuqul samee' : 'Duplicate'} />
 
               <ActionBtn onClick={() => togglePackage(item.id, item.is_active)} icon={Power} label={item.is_active ? 'Off' : 'On'} variant="warning" />
               <ActionBtn onClick={() => deletePackage(item.id)} icon={Trash2} label={isSo ? 'Tirtir' : 'Delete'} variant="danger" />
@@ -518,7 +539,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       <ProviderFilterRow providers={providers} activeId={providerFilter} onSelect={setProviderFilter}
         activeColor="bg-cyan-600" totalCount={packages.length} allLabel={isSo ? 'Dhammaan' : 'All'}
         countFn={id => packages.filter(p => p.provider_id === id).length} />
-      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '' }); }}
+      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false }); }}
         className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Package Cusub Ku Dar' : 'Add New Package'}
       </button>
@@ -567,6 +588,25 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
               {isSo ? 'Haddii aad rabto in xirmadan lagu diri karo Somlink API, geli bundle_id-ga.' : 'Optional. Set to enable "Send via Somlink" for this package.'}
             </div>
             <input value={newPkg.somlink_bundle_id} onChange={e => setNewPkg(p => ({...p, somlink_bundle_id: e.target.value.replace(/\D/g, '')}))} placeholder="e.g. 12" className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono" />
+          </div>
+          <div className="p-2.5 rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800 space-y-2">
+            <button type="button" aria-pressed={Boolean(newPkg.is_discovery_root)}
+              onClick={() => setNewPkg(p => ({ ...p, is_discovery_root: !p.is_discovery_root, ussd_code: !p.is_discovery_root && !p.ussd_code ? '*212*' : p.ussd_code }))}
+              className={`w-full py-2 rounded-lg text-sm font-bold ${newPkg.is_discovery_root ? 'bg-sky-500 text-white' : 'bg-white dark:bg-gray-700 text-sky-700 dark:text-sky-300 border border-sky-300'}`}>
+              {newPkg.is_discovery_root ? '✓ ' : ''}{isSo ? 'Package Maamuus (*212*)' : 'Maamuus (*212*) package'}
+            </button>
+            {newPkg.is_discovery_root && (
+              <>
+                <input value={newPkg.ussd_code} onChange={e => setNewPkg(p => ({...p, ussd_code: e.target.value}))} placeholder="USSD (tusaale: *212*)" className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={newPkg.menu1} onChange={e => setNewPkg(p => ({...p, menu1: e.target.value}))} placeholder="Menu 1" className="px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none" />
+                  <input value={newPkg.menu2} onChange={e => setNewPkg(p => ({...p, menu2: e.target.value}))} placeholder="Menu 2" className="px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none" />
+                </div>
+                <div className="text-[10px] text-sky-700 dark:text-sky-300">
+                  {isSo ? 'Qiimaha (Sell/Cost) kor ku geli, sida package-ka 0.6 ee diyaarsan. Nuqul samee ayaadna ka bilaabi kartaa package hore.' : 'Enter Sell/Cost above, like the ready 0.6 package. You can also start from Duplicate on an existing package.'}
+                </div>
+              </>
+            )}
           </div>
           <div className="flex gap-2">
             <button onClick={savePackage} className="flex-1 py-2 bg-green-500 text-white rounded-lg text-sm font-medium active:bg-green-600">
