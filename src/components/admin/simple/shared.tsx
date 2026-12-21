@@ -106,6 +106,26 @@ export const InvoiceRow = ({ icon: Icon, label, value, color }: { icon: any; lab
 // ========== RESEND AUDIT ==========
 // Shows who resent an order, when, and the latest resend result. Audit rows
 // are written server-side by record_admin_order_retry inside the retry RPC.
+// One card per resend: closed shows its number and (for the latest) result
+// status; opening it shows that resend's own data only.
+const ResendCard = ({ title, status, children }: {
+  title: string; status?: string | null; children: React.ReactNode;
+}) => {
+  return (
+    <div className="bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 overflow-hidden">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="w-full flex items-center justify-between px-2 py-2 text-left active:bg-orange-100/60 dark:active:bg-orange-900/40">
+        <span className="text-[11px] text-orange-600 font-semibold">
+          🔁 {title}
+          {status && <span className="ml-1.5 font-medium text-orange-500">· {formatVerificationStatus(status)}</span>}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-orange-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="px-2 pb-2 space-y-1.5">{children}</div>}
+    </div>
+  );
+};
+
 export const OrderRetryAudit = ({ orderId, isSo, result }: {
   orderId?: string | null; isSo: boolean;
   result?: { status?: string | null; response?: string | null; at?: string | null } | null;
@@ -133,32 +153,25 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   });
   return (
-    <div className="mt-2 bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800 overflow-hidden">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-        className="w-full flex items-center justify-between px-2 py-2 text-left active:bg-orange-100/60 dark:active:bg-orange-900/40">
-        <span className="text-[11px] text-orange-600 font-semibold">
-          🔁 {isSo ? 'Dib u Dirista' : 'Resends'} ({entries.length})
-          {result?.status && <span className="ml-1.5 font-medium text-orange-500">· {formatVerificationStatus(result.status)}</span>}
-        </span>
-        <ChevronDown className={`w-4 h-4 text-orange-500 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-      <div className="px-2 pb-2 space-y-1.5">
-      {entries.map((entry, i) => (
-        <div key={entry.id} className="space-y-0.5">
-          <InvoiceRow icon={RotateCcw} label={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`} value={fmt(entry.requested_at)} color="text-orange-500" />
-          <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resent by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
-        </div>
-      ))}
-      {result?.status && (
-        <div className="pt-1 border-t border-orange-200/70 dark:border-orange-800/70 space-y-0.5">
-          <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(result.status)} color="text-green-600" />
-          {result.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(result.response)}"</p>}
-          {result.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(result.at)} color="text-orange-500" />}
-        </div>
-      )}
-      </div>
-      )}
+    <div className="mt-2 space-y-2">
+      {entries.map((entry, i) => {
+        const isLatest = i === entries.length - 1;
+        return (
+          <ResendCard key={entry.id}
+            title={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`}
+            status={isLatest ? result?.status : null}>
+            <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Dib u Dirka' : 'Resent at'} value={fmt(entry.requested_at)} color="text-orange-500" />
+            <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resent by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
+            {isLatest && result?.status && (
+              <div className="pt-1 border-t border-orange-200/70 dark:border-orange-800/70 space-y-0.5">
+                <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(result.status)} color="text-green-600" />
+                {result.response && <p className="text-xs text-gray-700 dark:text-gray-300 italic">"{formatDeliveryMessage(result.response)}"</p>}
+                {result.at && <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Natiijada' : 'Result at'} value={fmt(result.at)} color="text-orange-500" />}
+              </div>
+            )}
+          </ResendCard>
+        );
+      })}
     </div>
   );
 };
