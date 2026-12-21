@@ -61,15 +61,24 @@ const OrderHistory = () => {
     setFixSubmitting(true);
     try {
       const checkoutReference = localStorage.getItem('al-islaam-retry-ref:' + fixOrder.id);
-      if (!checkoutReference) {
-        toast({ title: 'La xiriir maamulka', description: 'Dalabkan hore ama qalab kale ayaa laga sameeyey. Lacag kale ha bixin.', variant: 'destructive' });
-        return;
+      let data: any = null;
+      let error: any = null;
+      if (checkoutReference) {
+        ({ data, error } = await supabase.functions.invoke('customer-retry', {
+          body: { order_id: fixOrder.id, receiver_phone: clean, checkout_reference: checkoutReference },
+        }));
       }
-      const { data, error } = await supabase.functions.invoke('customer-retry', {
-        body: { order_id: fixOrder.id, receiver_phone: clean, checkout_reference: checkoutReference },
-      });
+      if (!checkoutReference || error || data?.success !== true) {
+        // No checkout reference on this device (other device, cleared
+        // storage, or an older order): prove ownership with the verified
+        // customer phone instead, so the customer can still self-resend.
+        const customerPhone = getCustomerPhones()[0] || normalizeSomaliPhone(fixOrder.senderPhone);
+        ({ data, error } = await (supabase as any).rpc('customer_retry_failed_order', {
+          p_order_id: fixOrder.id, p_receiver_phone: clean, p_customer_phone: customerPhone,
+        }));
+      }
       if (error || data?.success !== true || data.order_id !== fixOrder.id || !data.queue_id) {
-        toast({ title: 'Khalad', description: data?.message || 'Dib u dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
+        toast({ title: 'Khalad', description: data?.message || error?.message || 'Dib u dirista lama xaqiijin. Lacag kale ha bixin.', variant: 'destructive' });
         return;
       }
       toast({ title: 'Waa la dirayaa', description: 'Isla dalabkaaga ayaa dib loo dirayaa' });
