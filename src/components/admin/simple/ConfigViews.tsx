@@ -9,7 +9,7 @@ import {
   Globe, Package, DollarSign, CheckCircle, XCircle, Hash, Calendar, Code, Settings, Star,
   Pencil, Power, Trash2, Plus, ChevronDown, Image, CreditCard, Phone,
 } from './shared';
-import { FileText, ArrowUp, ArrowDown } from 'lucide-react';
+import { FileText, ArrowUp, ArrowDown, Eye, EyeOff } from 'lucide-react';
 import { validateUssdTemplate } from '@/lib/ussdValidator';
 import { calculateAlIslaamProfit, isUssdFlowCode } from '@/lib/profit';
 
@@ -198,6 +198,7 @@ export const ProvidersCustomView = ({ isSo }: { isSo: boolean }) => {
 
 // ========== PACKAGES ==========
 export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
+  const [savingCostId, setSavingCostId] = useState<string | null>(null);
   const [packages, setPackages] = useState<any[]>([]);
   const [providers, setProviders] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -241,6 +242,30 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     await supabase.from('data_packages_config').update({ is_active: !currentStatus }).eq('id', id);
     setPackages(prev => prev.map(p => p.id === id ? { ...p, is_active: !p.is_active } : p));
     toast.success(isSo ? 'Waa la cusboonaysiiyay' : 'Updated');
+  };
+
+  const toggleCustomerCost = async (item: any) => {
+    if (savingCostId) return;
+    setSavingCostId(item.id);
+    try {
+      const { data, error } = await withRetry(() =>
+        supabase.from('data_packages_config')
+          .update({ hide_cost_price: !item.hide_cost_price })
+          .eq('id', item.id)
+          .select('id, hide_cost_price')
+          .single() as any,
+      );
+      if (error || !data) throw error || new Error('No package was updated');
+      setPackages(prev => prev.map(pkg => pkg.id === data.id
+        ? { ...pkg, hide_cost_price: data.hide_cost_price } : pkg));
+      toast.success(data.hide_cost_price
+        ? (isSo ? 'Cost price-ka macaamiisha waa laga qariyay' : 'Cost price hidden from customers')
+        : (isSo ? 'Cost price-ka macaamiisha waa loo muujiyay' : 'Cost price shown to customers'));
+    } catch {
+      toast.error(isSo ? 'Doorashada lama kaydin. Isku day mar kale.' : 'Could not save the setting. Please try again.');
+    } finally {
+      setSavingCostId(null);
+    }
   };
 
   const updatePackageOrder = async (id: string, value: string) => {
@@ -419,6 +444,19 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
                   className="w-14 px-2 py-1 text-xs rounded-md bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 outline-none"
                 />
               </div>
+              <button type="button" onClick={() => toggleCustomerCost(item)} aria-pressed={Boolean(item.hide_cost_price)}
+                disabled={savingCostId !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50">
+                {item.hide_cost_price ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                {savingCostId === item.id ? (isSo ? 'Kaydinayaa...' : 'Saving...')
+                  : item.hide_cost_price ? (isSo ? 'Muuji cost price' : 'Show cost price')
+                  : (isSo ? 'Qari cost price' : 'Hide cost price')}
+              </button>
+              <span className="w-full text-[11px] text-gray-500">
+                {item.hide_cost_price
+                  ? (isSo ? 'Cost price: macaamiisha waa ka qarsoon yahay' : 'Cost price: hidden from customers')
+                  : (isSo ? 'Cost price: macaamiisha wuu u muuqdaa' : 'Cost price: visible to customers')}
+              </span>
               <ActionBtn onClick={() => startEditPkg(item)} icon={Pencil} label={isSo ? 'Beddel' : 'Edit'} />
 
               <ActionBtn onClick={() => togglePackage(item.id, item.is_active)} icon={Power} label={item.is_active ? 'Off' : 'On'} variant="warning" />
