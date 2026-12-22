@@ -97,7 +97,7 @@ export default function AdminInstallBanner() {
         <X className="h-5 w-5" />
       </button>
       <div className="flex items-center gap-3 pr-8">
-        <img src="/icon-192.png" alt="" className="h-14 w-14 rounded-2xl" />
+        <img src="/images/al-islaam-logo.png?v=2" alt="" className="h-14 w-14 rounded-2xl" />
         <div>
           <p className="font-bold leading-tight">Al-Islaam Admin</p>
           <p className="text-sm text-white/70">App ahaan telefankaaga ugu dagso</p>
