@@ -1287,7 +1287,7 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
       supabase.from('delivery_instructions').select('*').order('created_at', { ascending: false }),
       supabase.from('providers_config').select('id, provider_name, provider_logo').order('display_order'),
       supabase.from('package_categories').select('id, category_name, provider_id').order('display_order'),
-      supabase.from('data_packages_config').select('id, package_name, provider_id').order('display_order').limit(500),
+      supabase.from('data_packages_config').select('id, package_name, provider_id, ussd_code, is_discovery_root').order('display_order').limit(500),
     ]);
     setInstructions(instRes.data || []);
     setProviders(provRes.data || []);
@@ -1304,7 +1304,13 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
   const getPackageName = (id: string) => pkgs.find(p => p.id === id)?.package_name || '—';
   const filteredProvCategories = newCode.provider_id ? categories.filter(c => c.provider_id === newCode.provider_id) : categories;
   const filteredProvPackages = newCode.provider_id ? pkgs.filter(p => p.provider_id === newCode.provider_id) : pkgs;
-  const filtered = providerFilter === 'all' ? instructions : instructions.filter(i => i.provider_id === providerFilter);
+  // Maamuus/discovery packages store their code on the package itself (*212*),
+  // not in delivery_instructions — surface them here so the code is visible.
+  const maamuusCodes = pkgs
+    .filter((p: any) => p.is_discovery_root && p.ussd_code && !instructions.some((i: any) => i.package_id === p.id))
+    .map((p: any) => ({ id: `pkg-${p.id}`, provider_id: p.provider_id, package_id: p.id, category_id: null, code_template: p.ussd_code, notes: 'Maamuus *212*', _synthetic: true }));
+  const allCodes = [...maamuusCodes, ...instructions];
+  const filtered = providerFilter === 'all' ? allCodes : allCodes.filter(i => i.provider_id === providerFilter);
 
   const saveCode = async () => {
     if (!newCode.provider_id || !newCode.code_template) { toast.error('Fill provider and code template'); return; }
@@ -1357,12 +1363,12 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
   return (
     <div className="space-y-3">
       <StatCardsRow cards={[
-        { label: 'Total Codes', value: instructions.length, icon: Code, color: 'bg-purple-500' },
-        { label: 'Providers', value: new Set(instructions.map(i => i.provider_id)).size, icon: Globe, color: 'bg-blue-500' },
+        { label: 'Total Codes', value: allCodes.length, icon: Code, color: 'bg-purple-500' },
+        { label: 'Providers', value: new Set(allCodes.map(i => i.provider_id)).size, icon: Globe, color: 'bg-blue-500' },
       ]} />
       <ProviderFilterRow providers={providers} activeId={providerFilter} onSelect={setProviderFilter}
-        activeColor="bg-purple-600" totalCount={instructions.length} allLabel={isSo ? 'Dhammaan' : 'All'}
-        countFn={id => instructions.filter(i => i.provider_id === id).length} />
+        activeColor="bg-purple-600" totalCount={allCodes.length} allLabel={isSo ? 'Dhammaan' : 'All'}
+        countFn={id => allCodes.filter(i => i.provider_id === id).length} />
       <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewCode(emptyCode); }}
         className="w-full py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Code Cusub' : 'Add System Code'}
@@ -1457,12 +1463,12 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
                           ...(item.sim_password ? [{ icon: Hash, label: 'SIM Pass', value: item.sim_password, color: 'text-red-500' }] : []),
                           { icon: Hash, label: 'Level', value: getLevelLabel(item), color: 'text-amber-500' },
                           ...(item.notes ? [{ icon: FileText, label: 'Notes', value: item.notes, color: 'text-gray-500' }] : []),
-                        ]} actions={
+] } actions={item._synthetic ? undefined : (
                           <>
                             <ActionBtn onClick={() => startEdit(item)} icon={Pencil} label={isSo ? 'Beddel' : 'Edit'} />
                             <ActionBtn onClick={() => deleteCode(item.id)} icon={Trash2} label={isSo ? 'Tirtir' : 'Delete'} variant="danger" />
                           </>
-                        } />
+                        )} />
                       )}
                     </div>
                   );
