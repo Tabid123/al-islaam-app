@@ -15,5 +15,8 @@
   "observability": {
     "enabled": true
   },
-  "preview_urls": true
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "admin.alislaam.app", "custom_domain": true }
+  ]
 }
