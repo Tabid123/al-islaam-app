@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -34,6 +34,8 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import SimpleAdminDashboard from "./pages/SimpleAdminDashboard";
 import SimpleAdminDetail from "./pages/SimpleAdminDetail";
+import { supabase } from "@/integrations/supabase/client";
+import { isAdminHost } from "@/lib/adminHost";
 
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import {
@@ -58,10 +60,29 @@ const queryClient = new QueryClient({
   },
 });
 
-const isAdminHost = () =>
-  typeof window !== "undefined" &&
-  (window.location.hostname === "admin.alislaam.app" ||
-    window.location.hostname.startsWith("admin."));
+// On admin.alislaam.app the root URL itself is the admin home:
+// login when signed out, dashboard when signed in — no /admin/login path.
+const AdminHostRoot = () => {
+  const [state, setState] = useState<"loading" | "login" | "dashboard">("loading");
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (localStorage.getItem("adminEmergencySession") === "true") {
+        if (!cancelled) setState("dashboard");
+        return;
+      }
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { if (!cancelled) setState("login"); return; }
+      const { data: roleData } = await supabase
+        .from("user_roles").select("role").eq("user_id", session.user.id)
+        .in("role", ["admin", "super_admin"]).limit(1).maybeSingle();
+      if (!cancelled) setState(roleData ? "dashboard" : "login");
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  if (state === "loading") return null;
+  return state === "dashboard" ? <SimpleAdminDashboard /> : <AdminLogin onSuccess={() => setState("dashboard")} />;
+};
 
 const AppContent = () => {
   useOfflineCache();
@@ -85,7 +106,7 @@ const AppContent = () => {
     <>
       <StatusBarColor />
       <Routes>
-        <Route path="/" element={isAdminHost() ? <Navigate to="/simple-admin" replace /> : <Index />} />
+        <Route path="/" element={isAdminHost() ? <AdminHostRoot /> : <Index />} />
         <Route path="/providers" element={<ProtectedRoute><ProviderSelection /></ProtectedRoute>} />
         <Route path="/offline-mode" element={<ProtectedRoute><OfflineMode /></ProtectedRoute>} />
         <Route path="/categories/:provider" element={<ProtectedRoute><CategorySelection /></ProtectedRoute>} />
@@ -100,9 +121,9 @@ const AppContent = () => {
         <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
         <Route path="/scheduled-orders" element={<ProtectedRoute><ScheduledOrders /></ProtectedRoute>} />
         <Route path="/referral" element={<ProtectedRoute><Referral /></ProtectedRoute>} />
-        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin/login" element={isAdminHost() ? <Navigate to="/" replace /> : <AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
-         <Route path="/simple-admin" element={<SimpleAdminDashboard />} />
+         <Route path="/simple-admin" element={isAdminHost() ? <Navigate to="/" replace /> : <SimpleAdminDashboard />} />
          <Route path="/simple-admin/:type" element={<SimpleAdminDetail />} />
         
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />

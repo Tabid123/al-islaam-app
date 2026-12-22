@@ -1,4 +1,5 @@
 import { useState, useEffect, Suspense, lazy } from 'react';
+import { adminLoginPath } from '@/lib/adminHost';
 
 // Retry dynamic imports once (stale chunks after a rebuild cause
 // "Failed to fetch dynamically imported module" and a blank screen)
@@ -156,11 +157,11 @@ const SimpleAdminDetail = () => {
       const emergency = localStorage.getItem('adminEmergencySession');
       if (emergency === 'true') return;
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) { navigate('/admin/login'); return; }
+      if (!session) { navigate(adminLoginPath(), { replace: true }); return; }
       const { data: roleData } = await supabase
         .from('user_roles').select('role').eq('user_id', session.user.id)
         .in('role', ['admin', 'super_admin']).limit(1).maybeSingle();
-      if (!roleData) navigate('/admin/login');
+      if (!roleData) navigate(adminLoginPath(), { replace: true });
     };
     checkAuth();
   }, [navigate]);
