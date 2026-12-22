@@ -17,6 +17,7 @@
   },
   "preview_urls": true,
   "routes": [
+    { "pattern": "alislaam.app", "custom_domain": true },
     { "pattern": "admin.alislaam.app", "custom_domain": true }
   ]
 }
