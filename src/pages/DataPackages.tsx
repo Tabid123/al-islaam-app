@@ -2,7 +2,7 @@
 import { fetchActivePaymentProviders, readCachedPaymentProviders, PAYMENT_QUERY_KEY } from '@/lib/paymentProviders';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { ArrowLeft, Wifi, Smartphone, Clock, Zap, Copy, Check, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Wifi, Smartphone, Clock, Zap, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -527,22 +527,6 @@ const DataPackages = () => {
             phonePrefix: (pkg as any).phone_prefix || null,
             isDiscoveryRoot: !!(pkg as any).is_discovery_root,
           });
-
-          if ((pkg as any).is_discovery_root) {
-            return (
-              <button
-                key={pkg.id}
-                onClick={openPkg}
-                className="w-full flex items-center justify-between bg-card rounded-xl border border-border shadow-sm p-4 text-left hover:bg-accent/40 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <Smartphone className={`w-5 h-5 ${getBrandColor(providerName)}`} />
-                  <span className="text-base font-semibold text-foreground">{pkg.package_name}</span>
-                </div>
-                <ChevronRight className="w-5 h-5 text-muted-foreground" />
-              </button>
-            );
-          }
 
           return (
           <div 
