@@ -66,10 +66,15 @@ export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?
   if (!ussd.startsWith('*')) {
     return { valid: false, error: 'USSD waa inuu ku bilowdo *' };
   }
-  // Maamuus discovery-root packages use menu codes like *212* (no trailing #);
-  // the phone number and # are appended at delivery time.
+  // Maamuus discovery-root packages store the base *212* (no trailing #);
+  // the receiver number and # are appended at scan/delivery time, giving
+  // *212*{receiver_phone}# with an optional menu suffix
+  // |<menu1 or root package_name>,<menu2 or carrier_label> — accept that
+  // 212 flow template (with or without the suffix), and the bare base when
+  // it carries a menu suffix or is a discovery-root package code.
   const isMaamuusCode = /^\*212\*(\d+\*)?$/.test(ussd);
-  if (!ussd.endsWith('#') && !(options?.isDiscoveryRoot && isMaamuusCode)) {
+  const hasMenuSuffix = pipeIdx >= 0;
+  if (!ussd.endsWith('#') && !(isMaamuusCode && (options?.isDiscoveryRoot || hasMenuSuffix))) {
     return { valid: false, error: 'USSD waa inuu ku dhammaado #' };
   }
 
