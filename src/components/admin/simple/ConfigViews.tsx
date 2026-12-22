@@ -288,7 +288,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
 
   const savePackage = async () => {
     if (!newPkg.package_name || !newPkg.selling_price || !newPkg.provider_id) { toast.error(isSo ? 'Buuxi meelaha lagama maarmaanka ah' : 'Fill required fields'); return; }
-    const ussdCheck = validateUssdTemplate(newPkg.ussd_code || '');
+    const ussdCheck = validateUssdTemplate(newPkg.ussd_code || '', { isDiscoveryRoot: Boolean(newPkg.is_discovery_root) });
     if (!ussdCheck.valid) { toast.error(ussdCheck.error); return; }
 
     const secretPrices = parseSecretPrices(newPkg.secret_prices);

@@ -9,7 +9,7 @@ export interface UssdValidationResult {
   error?: string;
 }
 
-export function validateUssdTemplate(input: string): UssdValidationResult {
+export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?: boolean }): UssdValidationResult {
   const raw = (input || '').trim();
   if (!raw) return { valid: true }; // empty is allowed (will be stored as null)
 
@@ -66,7 +66,10 @@ export function validateUssdTemplate(input: string): UssdValidationResult {
   if (!ussd.startsWith('*')) {
     return { valid: false, error: 'USSD waa inuu ku bilowdo *' };
   }
-  if (!ussd.endsWith('#')) {
+  // Maamuus discovery-root packages use menu codes like *212* (no trailing #);
+  // the phone number and # are appended at delivery time.
+  const isMaamuusCode = /^\*212\*(\d+\*)?$/.test(ussd);
+  if (!ussd.endsWith('#') && !(options?.isDiscoveryRoot && isMaamuusCode)) {
     return { valid: false, error: 'USSD waa inuu ku dhammaado #' };
   }
 
