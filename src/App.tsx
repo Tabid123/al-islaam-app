@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { StatusBarColor } from "@/components/StatusBarColor";
@@ -58,6 +58,11 @@ const queryClient = new QueryClient({
   },
 });
 
+const isAdminHost = () =>
+  typeof window !== "undefined" &&
+  (window.location.hostname === "admin.alislaam.app" ||
+    window.location.hostname.startsWith("admin."));
+
 const AppContent = () => {
   useOfflineCache();
   useGlobalImagePreloader();
@@ -80,7 +85,7 @@ const AppContent = () => {
     <>
       <StatusBarColor />
       <Routes>
-        <Route path="/" element={<Index />} />
+        <Route path="/" element={isAdminHost() ? <Navigate to="/simple-admin" replace /> : <Index />} />
         <Route path="/providers" element={<ProtectedRoute><ProviderSelection /></ProtectedRoute>} />
         <Route path="/offline-mode" element={<ProtectedRoute><OfflineMode /></ProtectedRoute>} />
         <Route path="/categories/:provider" element={<ProtectedRoute><CategorySelection /></ProtectedRoute>} />
