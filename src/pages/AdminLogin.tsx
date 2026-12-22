@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { adminHomePath } from '@/lib/adminHost';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { toast } from '@/hooks/use-toast';
 import { Shield, Loader2 } from 'lucide-react';
 import alIslaamLogo from '@/assets/al-islaam-logo.png';
 
-const AdminLogin = () => {
+const AdminLogin = ({ onSuccess }: { onSuccess?: () => void } = {}) => {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,7 +63,7 @@ const AdminLogin = () => {
         description: 'Waad soo gashay',
       });
 
-      navigate('/simple-admin');
+      if (onSuccess) onSuccess(); else navigate(adminHomePath(), { replace: true });
 
     } catch (error: any) {
       toast({
