@@ -153,12 +153,25 @@ const CHUNK_RECOVERY_SCRIPT = `(function(){
   window.addEventListener('unhandledrejection',function(e){recover(e&&e.reason&&(e.reason.message||String(e.reason)));});
 })();`;
 
+
+const ADMIN_PWA_SCRIPT = `(function(){
+  var h=location.hostname;
+  if(h!=='admin.alislaam.app'&&h.indexOf('admin.')!==0)return;
+  var l=document.createElement('link');l.rel='manifest';l.href='/admin-manifest.json';document.head.appendChild(l);
+  var a=document.createElement('link');a.rel='apple-touch-icon';a.href='/apple-touch-icon.png';document.head.appendChild(a);
+  [['apple-mobile-web-app-capable','yes'],['mobile-web-app-capable','yes'],['apple-mobile-web-app-title','Al-Islaam Admin'],['apple-mobile-web-app-status-bar-style','black-translucent'],['theme-color','#0f172a']].forEach(function(p){var m=document.createElement('meta');m.name=p[0];m.content=p[1];document.head.appendChild(m);});
+  document.title='Al-Islaam Admin';
+  window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__adminInstallPrompt=e;});
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('/admin-sw.js',{scope:'/'}).catch(function(){});}
+})();`;
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: CHUNK_RECOVERY_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: ADMIN_PWA_SCRIPT }} />
       </head>
       <body>
         {children}

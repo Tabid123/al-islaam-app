@@ -36,6 +36,7 @@ import SimpleAdminDashboard from "./pages/SimpleAdminDashboard";
 import SimpleAdminDetail from "./pages/SimpleAdminDetail";
 import { supabase } from "@/integrations/supabase/client";
 import { isAdminHost } from "@/lib/adminHost";
+import AdminInstallBanner from "@/components/AdminInstallBanner";
 
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import {
@@ -105,6 +106,7 @@ const AppContent = () => {
   return (
     <>
       <StatusBarColor />
+      <AdminInstallBanner />
       <Routes>
         <Route path="/" element={isAdminHost() ? <AdminHostRoot /> : <Index />} />
         <Route path="/providers" element={<ProtectedRoute><ProviderSelection /></ProtectedRoute>} />
