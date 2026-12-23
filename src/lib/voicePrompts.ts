@@ -24,13 +24,16 @@ export const VOICES = {
   receiver5g: '/voices/receiver-5g.mp3',
   receiverDsl: '/voices/receiver-dsl.mp3',
   receiverAdsl: '/voices/receiver-adsl.mp3',
+  receiverAdslArday: '/voices/receiver-adsl-arday.mp3',
 } as const;
 
 /** Receiver-number prompt for a provider/category, or null if none recorded. */
-export function receiverVoiceFor(providerName?: string | null, categoryName?: string | null): string | null {
+export function receiverVoiceFor(providerName?: string | null, categoryName?: string | null, packageName?: string | null): string | null {
   const provider = (providerName || '').toLowerCase();
   const category = (categoryName || '').toLowerCase();
   const isVoice = /ku ?hadal|voice|hadal/.test(category);
+  const pkg = (packageName || '').toLowerCase();
+  if (/arday|student/.test(category) || /arday|student/.test(pkg)) return VOICES.receiverAdslArday;
   if (category.includes('adsl')) return VOICES.receiverAdsl;
   if (category.includes('5g')) return VOICES.receiver5g;
   if (category.includes('dsl')) return VOICES.receiverDsl;
