@@ -208,7 +208,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false });
+  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false, maamuus_mode: '' });
 
   const parseSecretPrices = (raw: string): number[] => Array.from(new Set(
     String(raw || '')
@@ -288,8 +288,9 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
 
   const savePackage = async () => {
     if (!newPkg.package_name || !newPkg.selling_price || !newPkg.provider_id) { toast.error(isSo ? 'Buuxi meelaha lagama maarmaanka ah' : 'Fill required fields'); return; }
-    const ussdCheck = validateUssdTemplate(newPkg.ussd_code || '', { isDiscoveryRoot: Boolean(newPkg.is_discovery_root) });
+    const ussdCheck = validateUssdTemplate(newPkg.maamuus_mode === 'prepared' ? '*212*' : (newPkg.ussd_code || ''), { isDiscoveryRoot: newPkg.maamuus_mode === 'discovery', isMaamuusPrepared: newPkg.maamuus_mode === 'prepared' });
     if (!ussdCheck.valid) { toast.error(ussdCheck.error); return; }
+    if (newPkg.maamuus_mode === 'prepared' && (!newPkg.menu1.trim() || !newPkg.menu2.trim())) { toast.error(isSo ? 'Maamuus diyaarsan: buuxi Menu 1 iyo Menu 2' : 'Prepared Maamuus: fill Menu 1 and Menu 2'); return; }
 
     const secretPrices = parseSecretPrices(newPkg.secret_prices);
     const incomingPrices = [Number(newPkg.selling_price), ...secretPrices];
@@ -312,7 +313,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       cost_price: Number(newPkg.cost_price || 0), validity_days: newPkg.validity_days, provider_id: newPkg.provider_id,
       ...(editingId && packages.find(p => p.id === editingId)?.provider_id === newPkg.provider_id
         ? { display_category_id: newPkg.category_id || null }
-        : { category_id: newPkg.category_id || null, display_category_id: null }), ussd_code: newPkg.ussd_code || null, connection_type_label: newPkg.connection_type_label,
+        : { category_id: newPkg.category_id || null, display_category_id: null }), ussd_code: newPkg.maamuus_mode === 'prepared' ? '*212*' : (newPkg.ussd_code || null), connection_type_label: newPkg.connection_type_label,
       phone_prefix: (newPkg.phone_prefix || '')
         .split(/[,\/\s]+/)
         .map(s => s.replace(/\D/g, ''))
@@ -325,7 +326,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       somlink_bundle_id: newPkg.somlink_bundle_id ? Number(newPkg.somlink_bundle_id) : null,
       secret_prices: secretPrices,
       secret_price: secretPrices[0] ?? null,
-      is_discovery_root: Boolean(newPkg.is_discovery_root),
+      is_discovery_root: newPkg.maamuus_mode === 'discovery',
     };
     if (editingId) {
       const { error } = await withRetry(() =>
@@ -352,7 +353,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       setPackages(prev => [data, ...prev]);
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
     }
-    setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false });
+    setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false, maamuus_mode: '' });
     setShowAdd(false); setEditingId(null);
   };
 
@@ -366,7 +367,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       menu1: item.menu1 || '', menu2: item.menu2 || '', sim_password: item.sim_password || '',
       somlink_bundle_id: item.somlink_bundle_id != null ? String(item.somlink_bundle_id) : '',
       secret_prices: secretPricesOf(item).join(', '),
-      is_discovery_root: Boolean(item.is_discovery_root),
+      is_discovery_root: Boolean(item.is_discovery_root), maamuus_mode: item.is_discovery_root ? 'discovery' : ((item.ussd_code || '').trim().startsWith('*212*') ? 'prepared' : ''),
     });
     setShowAdd(true); setExpandedId(null);
   };
@@ -381,7 +382,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       menu1: item.menu1 || '', menu2: item.menu2 || '', sim_password: item.sim_password || '',
       somlink_bundle_id: item.somlink_bundle_id != null ? String(item.somlink_bundle_id) : '',
       secret_prices: secretPricesOf(item).join(', '),
-      is_discovery_root: Boolean(item.is_discovery_root),
+      is_discovery_root: Boolean(item.is_discovery_root), maamuus_mode: item.is_discovery_root ? 'discovery' : ((item.ussd_code || '').trim().startsWith('*212*') ? 'prepared' : ''),
     });
     setShowAdd(true); setExpandedId(null);
     toast.success(isSo ? 'Nuqul waa la diyaariyay — qiimaha/magaca beddel kadibna Add dheh' : 'Copy ready — change name/price then Add');
@@ -412,7 +413,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="font-bold text-sm text-purple-600">${Number(item.selling_price).toFixed(2)}</span>
-            {item.is_discovery_root && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">Maamuus *212*</span>}
+            {item.is_discovery_root ? <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">Maamuus baaris *212*</span> : (item.ussd_code || '').trim().startsWith('*212*') && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Maamuus diyaarsan *212*</span>}
             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${item.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{item.is_active ? 'On' : 'Off'}</span>
             <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
           </div>
@@ -539,7 +540,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       <ProviderFilterRow providers={providers} activeId={providerFilter} onSelect={setProviderFilter}
         activeColor="bg-cyan-600" totalCount={packages.length} allLabel={isSo ? 'Dhammaan' : 'All'}
         countFn={id => packages.filter(p => p.provider_id === id).length} />
-      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false }); }}
+      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data', phone_prefix: '', menu1: '', menu2: '', sim_password: '', somlink_bundle_id: '', secret_prices: '', is_discovery_root: false, maamuus_mode: '' }); }}
         className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Package Cusub Ku Dar' : 'Add New Package'}
       </button>
@@ -590,12 +591,29 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
             <input value={newPkg.somlink_bundle_id} onChange={e => setNewPkg(p => ({...p, somlink_bundle_id: e.target.value.replace(/\D/g, '')}))} placeholder="e.g. 12" className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono" />
           </div>
           <div className="p-2.5 rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800 space-y-2">
-            <button type="button" aria-pressed={Boolean(newPkg.is_discovery_root)}
-              onClick={() => setNewPkg(p => ({ ...p, is_discovery_root: !p.is_discovery_root, ussd_code: !p.is_discovery_root && !p.ussd_code ? '*212*' : p.ussd_code }))}
-              className={`w-full py-2 rounded-lg text-sm font-bold ${newPkg.is_discovery_root ? 'bg-sky-500 text-white' : 'bg-white dark:bg-gray-700 text-sky-700 dark:text-sky-300 border border-sky-300'}`}>
-              {newPkg.is_discovery_root ? '✓ ' : ''}{isSo ? 'Package Maamuus (*212*)' : 'Maamuus (*212*) package'}
-            </button>
-            {newPkg.is_discovery_root && (
+            <div className="text-[11px] font-bold text-sky-800 dark:text-sky-200">{isSo ? 'Maamuus *212* — nooca package-ka' : 'Maamuus *212* — package type'}</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([['', isSo ? 'Caadi' : 'Normal'], ['prepared', isSo ? 'Diyaarsan (saf la\'aan)' : 'Prepared (no queue)'], ['discovery', isSo ? 'Baaris (saf)' : 'Discovery (queue)']] as const).map(([mode, label]) => (
+                <button key={mode || 'normal'} type="button" aria-pressed={newPkg.maamuus_mode === mode}
+                  onClick={() => setNewPkg(p => ({ ...p, maamuus_mode: mode, is_discovery_root: mode === 'discovery', ussd_code: mode === 'discovery' && !p.ussd_code ? '*212*' : p.ussd_code }))}
+                  className={`py-2 px-1 rounded-lg text-[11px] font-bold ${newPkg.maamuus_mode === mode ? 'bg-sky-500 text-white' : 'bg-white dark:bg-gray-700 text-sky-700 dark:text-sky-300 border border-sky-300'}`}>
+                  {newPkg.maamuus_mode === mode ? '✓ ' : ''}{label}
+                </button>
+              ))}
+            </div>
+            {newPkg.maamuus_mode === 'prepared' && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={newPkg.menu1} onChange={e => setNewPkg(p => ({...p, menu1: e.target.value}))} placeholder={isSo ? 'Menu 1 — xulashada (tus. Data iyo Kuhadal)' : 'Menu 1 — selection'} className="px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none" />
+                  <input value={newPkg.menu2} onChange={e => setNewPkg(p => ({...p, menu2: e.target.value}))} placeholder={isSo ? 'Menu 2 — magaca xirmada *212*' : 'Menu 2 — package name in *212* menu'} className="px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none" />
+                </div>
+                <input value={newPkg.sim_password} onChange={e => setNewPkg(p => ({...p, sim_password: e.target.value.replace(/\D/g, '').slice(0, 12)}))} placeholder="SIM Pass" className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono" />
+                <div className="text-[10px] text-sky-700 dark:text-sky-300">
+                  {isSo ? 'Xirmo diyaarsan: macaamiishu saf/baaris ma galayo — IIBSO → lacag bixin toos ah, sida xirmo caadi ah. Save ka dib USSD Codes-ka ku dar row package-kan ku xiran: preset "*212* Maamuus — Xirmo diyaarsan", Menu 1/Menu 2/SIM Pass isla kuwa kor ku qoran.' : 'Prepared: no queue/discovery — buy goes straight to payment like a normal package. After saving, add a package-linked row in USSD Codes with the "*212* Maamuus — Prepared" preset and the same Menu 1/Menu 2/SIM Pass.'}
+                </div>
+              </>
+            )}
+            {newPkg.maamuus_mode === 'discovery' && (
               <>
                 <input value={newPkg.ussd_code} onChange={e => setNewPkg(p => ({...p, ussd_code: e.target.value}))} placeholder="USSD (tusaale: *212*)" className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none font-mono" />
                 <div className="grid grid-cols-2 gap-2">
@@ -603,7 +621,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
                   <input value={newPkg.menu2} onChange={e => setNewPkg(p => ({...p, menu2: e.target.value}))} placeholder="Menu 2" className="px-3 py-2 rounded-lg bg-white dark:bg-gray-700 border text-sm outline-none" />
                 </div>
                 <div className="text-[10px] text-sky-700 dark:text-sky-300">
-                  {isSo ? 'Qiimaha (Sell/Cost) kor ku geli, sida package-ka 0.6 ee diyaarsan. Nuqul samee ayaadna ka bilaabi kartaa package hore.' : 'Enter Sell/Cost above, like the ready 0.6 package. You can also start from Duplicate on an existing package.'}
+                  {isSo ? 'Baaris/discovery: macaamiishu safka ayuu galayaa, xirmooyinka *212* waa la baarayaa kadibna mid ayuu dooranayaa.' : 'Discovery: customer enters the queue, *212* packages are scanned, then they choose one.'}
                 </div>
               </>
             )}
@@ -1277,8 +1295,14 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
       note: 'Buuxi Menu 1 & Menu 2 (Menu 3 waa ikhtiyaari). Lambarka helaha — waxba ha qorin: APK-gu si otomaatig ah ayuu u ogaanayaa dialog-ga "Geli lambarka" oo wuxuu qorayaa lambarka macaamiishu dalbatay. PIN-na si toos ah.',
     },
     {
+      id: 'flow_212_prepared',
+      label: '*212* Maamuus — Xirmo diyaarsan (sida *870*, aan la baarin)',
+      template: '*212*{receiver_phone}#',
+      note: 'Package gaar ah u dooro (qasab). Menu 1 = xulashada (tus. "Data iyo Kuhadal"), Menu 2 = magaca xirmada sida menu-ga *212* ugu qoran. Saf/baaris ma jiro: device-ku *212*{receiver_phone}# ayuu garaacayaa, Menu 1 kadib Menu 2 ayuu dooranayaa, natiijada ugu dambeysana waa la akhrinayaa.',
+    },
+    {
       id: 'flow_212',
-      label: '*212* Maamuus Flow (Scan → Root Menu → Carrier/Package Label)',
+      label: '*212* Maamuus — Baaris/Scan (saf → Root Menu → Carrier/Package Label)',
       template: '*212*{receiver_phone}#',
       note: 'Maamuus: scan-ka iyo iibsiguba waa *212*{receiver_phone}# (ma aha *212* keliya). Menu 1 = root menu keywords (banaan = magaca package-ka root-ka), Menu 2 = carrier/package label keywords (banaan = carrier_label-ka scan-ka laga helay).',
     },
@@ -1378,7 +1402,17 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
     }
 
     // Isku dar menu suffix haddii ay tahay menu flow iyo ugu yaraan hal field oo buuxa
+    // Prepared Maamuus row must be package-linked (Riyokaab): a generic
+    // category/provider *212* row would hijack discovery roots.
+    if (isFlow212(baseTemplate) && !newCode.package_id) {
+      toast.error(isSo ? 'Maamuus *212* diyaarsan: package gaar ah dooro (Package waa qasab)' : 'Prepared Maamuus *212*: select a specific package (required)');
+      return;
+    }
     let finalTemplate = baseTemplate;
+    if (isFlow212(finalTemplate) && (!clean(newCode.menu1) || !clean(newCode.menu2))) {
+      toast.error(isSo ? 'Maamuus *212* diyaarsan: buuxi Menu 1 iyo Menu 2 labadaba' : 'Prepared Maamuus *212*: fill both Menu 1 and Menu 2');
+      return;
+    }
     if (isMenuFlow(finalTemplate) && (newCode.menu1 || newCode.menu2 || newCode.menu3)) {
       if (isFlow212(finalTemplate)) {
         // *212* has no numeric default: both selections must be named, or
@@ -1477,7 +1511,7 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
             {filteredProvCategories.map(c => <option key={c.id} value={c.id}>{c.category_name}</option>)}
           </select>
           <select disabled={!!editingPackageId} value={newCode.package_id} onChange={e => setNewCode(p => ({...p, package_id: e.target.value}))} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none">
-            <option value="">Package (optional)</option>
+            <option value="">{isFlow212(newCode.code_template) ? (isSo ? 'Package (qasab — Maamuus diyaarsan)' : 'Package (required — prepared Maamuus)') : 'Package (optional)'}</option>
             {filteredProvPackages.map(p => <option key={p.id} value={p.id}>{p.package_name}</option>)}
           </select>
           <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-900/10 p-2 space-y-1">
@@ -1503,15 +1537,15 @@ export const SystemCodesCustomView = ({ isSo }: { isSo: boolean }) => {
             <div className="grid grid-cols-1 gap-2">
               <div>
                 <label className="text-[10px] font-bold text-gray-600 dark:text-gray-400">{isFlow212(newCode.code_template)
-                  ? (isSo ? 'Menu 1 — root menu keywords (tus. "Data;Xogta"; banaan = magaca package-ka)' : 'Menu 1 — root menu keywords (e.g. "Data;Xogta"; empty = root package name)')
+                  ? (isSo ? 'Menu 1 — xulashada (tus. "Data iyo Kuhadal")' : 'Menu 1 — root menu keywords (e.g. "Data;Xogta"; empty = root package name)')
                   : (isSo ? 'Menu 1 — lambar ama keywords (tus. "Data;Xogta")' : 'Menu 1 — number or keywords (e.g. "Data;Xogta")')}</label>
-                <input value={newCode.menu1} onChange={e => setNewCode(p => ({...p, menu1: e.target.value}))} placeholder={isFlow212(newCode.code_template) ? 'e.g. Data;Xogta (empty = package name)' : 'e.g. 1  or  Data;Xogta'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none font-mono" />
+                <input value={newCode.menu1} onChange={e => setNewCode(p => ({...p, menu1: e.target.value}))} placeholder={isFlow212(newCode.code_template) ? 'e.g. Data iyo Kuhadal' : 'e.g. 1  or  Data;Xogta'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none font-mono" />
               </div>
               <div>
                 <label className="text-[10px] font-bold text-gray-600 dark:text-gray-400">{isFlow212(newCode.code_template)
-                  ? (isSo ? 'Menu 2 — carrier/package label keywords (banaan = carrier_label-ka scan-ka)' : 'Menu 2 — carrier/package label keywords (empty = carrier_label from scan)')
+                  ? (isSo ? 'Menu 2 — magaca xirmada sida menu-ga *212* ugu qoran' : 'Menu 2 — carrier/package label keywords (empty = carrier_label from scan)')
                   : (isSo ? 'Menu 2 — lambar ama keywords (tus. "Mudnaan;Unlimited")' : 'Menu 2 — number or keywords (e.g. "Mudnaan;Unlimited")')}</label>
-                <input value={newCode.menu2} onChange={e => setNewCode(p => ({...p, menu2: e.target.value}))} placeholder={isFlow212(newCode.code_template) ? 'empty = carrier_label from scan' : 'e.g. 1  or  Mudnaan;Unlimited'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none font-mono" />
+                <input value={newCode.menu2} onChange={e => setNewCode(p => ({...p, menu2: e.target.value}))} placeholder={isFlow212(newCode.code_template) ? 'e.g. $0.6=Internet iyo kuhadal aan xadidneyn 24 Saac' : 'e.g. 1  or  Mudnaan;Unlimited'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none font-mono" />
               </div>
               {!isFlow212(newCode.code_template) && (<div>
                 <label className="text-[10px] font-bold text-gray-600 dark:text-gray-400">{isSo ? 'Menu 3 (ikhtiyaari) — lambar ama keywords. Lambarka helaha ha qorin — wuu otomaatig yahay.' : 'Menu 3 (optional) — number or keywords. Do NOT enter the receiver phone — it is automatic.'}</label>
