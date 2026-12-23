@@ -9,7 +9,7 @@ export interface UssdValidationResult {
   error?: string;
 }
 
-export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?: boolean }): UssdValidationResult {
+export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?: boolean; isMaamuusPrepared?: boolean }): UssdValidationResult {
   const raw = (input || '').trim();
   if (!raw) return { valid: true }; // empty is allowed (will be stored as null)
 
@@ -66,7 +66,8 @@ export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?
   if (!ussd.startsWith('*')) {
     return { valid: false, error: 'USSD waa inuu ku bilowdo *' };
   }
-  // Maamuus discovery-root packages store the base *212* (no trailing #);
+  // Maamuus packages (discovery root or prepared/diyaarsan) store the base *212* (no trailing #);
+  // prepared delivery uses delivery_instructions *212*{receiver_phone}#|<menu1>,<menu2>.
   // the receiver number and # are appended at scan/delivery time, giving
   // *212*{receiver_phone}# with an optional menu suffix
   // |<menu1 or root package_name>,<menu2 or carrier_label> — accept that
@@ -74,7 +75,7 @@ export function validateUssdTemplate(input: string, options?: { isDiscoveryRoot?
   // it carries a menu suffix or is a discovery-root package code.
   const isMaamuusCode = /^\*212\*(\d+\*)?$/.test(ussd);
   const hasMenuSuffix = pipeIdx >= 0;
-  if (!ussd.endsWith('#') && !(isMaamuusCode && (options?.isDiscoveryRoot || hasMenuSuffix))) {
+  if (!ussd.endsWith('#') && !(isMaamuusCode && (options?.isDiscoveryRoot || options?.isMaamuusPrepared || hasMenuSuffix))) {
     return { valid: false, error: 'USSD waa inuu ku dhammaado #' };
   }
 
