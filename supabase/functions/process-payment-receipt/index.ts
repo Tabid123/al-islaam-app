@@ -240,7 +240,7 @@ function cleanPinDigits(value: unknown): string {
 
 function applyFlow870PackageConfig(template: string, pkg: any, instruction?: any): { template: string; pinCode: string | null } {
   const raw = String(template || '').trim();
-  const isFlow870 = raw.startsWith('*870*');
+  const isFlow870 = raw.startsWith('*870*') || raw.startsWith('*212*');
   const pkgPin = cleanPinDigits(pkg?.sim_password);
   const instructionPin = cleanPinDigits(instruction?.sim_password);
 
@@ -323,6 +323,37 @@ async function getDeliveryInstruction(supabase: any, providerId: string, package
     supabase.from('delivery_instructions').select('code_template, sim_password').eq('provider_id', providerId).is('category_id', null).is('package_id', null),
     'provider',
   );
+}
+
+/**
+ * Prepared Maamuus (Riyokaab style): menu1+menu2 already known, or a
+ * package-linked *212* delivery instruction with a menu suffix exists.
+ * Such packages check out like normal packages -- no discovery scan/session,
+ * even if is_discovery_root is still on in the DB. Returns the delivery
+ * instruction to send (*212*{receiver_phone}#|menu1,menu2), or null when the
+ * package is a true discovery root that still needs scanning.
+ */
+async function resolvePreparedMaamuusInstruction(supabase: any, pkg: any) {
+  const menu1 = cleanFlow870MenuField(pkg?.menu1);
+  const menu2 = cleanFlow870MenuField(pkg?.menu2);
+  const { data } = await supabase
+    .from('delivery_instructions')
+    .select('code_template, sim_password')
+    .eq('provider_id', pkg.provider_id)
+    .eq('package_id', pkg.id)
+    .order('created_at', { ascending: false })
+    .limit(5);
+  const linked = (data || []).find((inst: any) =>
+    String(inst.code_template || '').trim().startsWith('*212*') &&
+    String(inst.code_template || '').includes('|'));
+  if (linked) return linked;
+  if (menu1 && menu2) {
+    return {
+      code_template: `*212*{receiver_phone}#|${menu1},${menu2}`,
+      sim_password: pkg.sim_password || null,
+    };
+  }
+  return null;
 }
 
 async function queueDeliveryWithBundling(supabase: any, orderId: string, sourcePackageId: string, providerId: string, receiverPhone: string, providerSlug: string) {
@@ -1041,6 +1072,11 @@ serve(async (req) => {
         console.log('✅ Found pending online payment:', pendingOnline.id);
         
         const { data: packageData } = await supabase.from('data_packages_config').select('*, category_id').eq('id', pendingOnline.package_id).single();
+        // Prepared Maamuus: direct delivery, not the discovery trigger.
+        const preparedInstruction = packageData?.is_discovery_root
+          ? await resolvePreparedMaamuusInstruction(supabase, packageData)
+          : null;
+        const isTrueDiscoveryRoot = packageData?.is_discovery_root === true && !preparedInstruction;
         const { data: providerData } = await supabase.from('providers_config').select('provider_name').eq('id', pendingOnline.provider_id).single();
         const { data: paymentProvider } = await supabase.from('payment_providers_config').select('id, payment_number').eq('is_active', true).order('created_at', { ascending: true }).limit(1).single();
 
@@ -1063,8 +1099,8 @@ serve(async (req) => {
             status: 'completed',
             delivery_status: 'queued',
             scheduled_for: pendingOnline.scheduled_for || null,
-            discovery_menu_label: packageData?.is_discovery_root ? (pendingOnline.discovery_menu_label || null) : null,
-            discovery_root_id: packageData?.is_discovery_root ? pendingOnline.package_id : null,
+            discovery_menu_label: isTrueDiscoveryRoot ? (pendingOnline.discovery_menu_label || null) : null,
+            discovery_root_id: isTrueDiscoveryRoot ? pendingOnline.package_id : null,
           })
           .select()
           .single();
@@ -1102,10 +1138,10 @@ serve(async (req) => {
           admin_notes: `Route: ${route} | ${packageData?.package_name} for ${pendingOnline.receiver_phone} | SIM: ${resolvedSimNumber}`
         }).eq('id', receipt.id);
 
-        const isDiscoveryRoot = packageData?.is_discovery_root === true;
+        const isDiscoveryRoot = isTrueDiscoveryRoot;
         const instruction = isDiscoveryRoot
           ? null
-          : await getDeliveryInstruction(supabase, pendingOnline.provider_id, pendingOnline.package_id, packageData?.category_id);
+          : (preparedInstruction || await getDeliveryInstruction(supabase, pendingOnline.provider_id, pendingOnline.package_id, packageData?.category_id));
 
         if (isDiscoveryRoot) {
           console.log('🔎 Discovery root order handed to the live discovery trigger:', newOrder.id);
@@ -1216,10 +1252,13 @@ serve(async (req) => {
         }
 
         const { data: orderPackage } = await supabase.from('data_packages_config').select('*, category_id').eq('id', pendingOrder.package_id).single();
-        const isDiscoveryRoot = orderPackage?.is_discovery_root === true;
+        const preparedInstruction = orderPackage?.is_discovery_root
+          ? await resolvePreparedMaamuusInstruction(supabase, orderPackage)
+          : null;
+        const isDiscoveryRoot = orderPackage?.is_discovery_root === true && !preparedInstruction;
         const instruction = isDiscoveryRoot
           ? null
-          : await getDeliveryInstruction(supabase, pendingOrder.provider_id, pendingOrder.package_id, orderPackage?.category_id);
+          : (preparedInstruction || await getDeliveryInstruction(supabase, pendingOrder.provider_id, pendingOrder.package_id, orderPackage?.category_id));
 
         if (isDiscoveryRoot) {
           console.log('🔎 Existing discovery root order remains with the live discovery trigger:', pendingOrder.id);
