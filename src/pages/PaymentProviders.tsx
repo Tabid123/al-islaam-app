@@ -28,7 +28,8 @@ import { activePaymentProviders, fetchActivePaymentProviders, readCachedPaymentP
 import { isApiPayment, paymentRoute, purchaseWithWaafiPay } from '@/lib/waafiPay';
 import { purchaseWithEdahab } from '@/lib/edahabPay';
 import { normalizeSomaliPhone } from '@/lib/customerOrders';
-const CONFIRMATION_VOICE_URL = '/confirmation-voice.mp3';
+import { VOICES, playVoiceSequence, receiverVoiceFor, isVoiceMuted, resolveVoiceUrl } from '@/lib/voicePrompts';
+const CONFIRMATION_VOICE_URL = VOICES.confirmation;
 interface PaymentProvider {
   id: string;
   provider_name: string;
@@ -159,6 +160,18 @@ const PaymentProviders = () => {
     return scheduledFor.getTime() > Date.now() + 60 * 1000;
   }, [scheduleEnabled, scheduledFor]);
 
+  // Voice prompts for the payment modal: payer number, then receiver number
+  // (receiver prompt matches the provider/category, ADSL included).
+  useEffect(() => {
+    if (!showPaymentModal) return;
+    playVoiceSequence(
+      [VOICES.payerNumber, receiverVoiceFor(providerName, categoryName)],
+      `payment-modal:${providerName}:${categoryName}`,
+      true,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPaymentModal]);
+
   // Voice prompt played directly from the Pay Now tap so mobile browsers allow sound.
   const confirmationAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const activeConfirmationAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -182,7 +195,7 @@ const PaymentProviders = () => {
         if (!AudioContextCtor) return;
         const ctx = audioContextRef.current || new AudioContextCtor();
         audioContextRef.current = ctx;
-        const response = await fetch(CONFIRMATION_VOICE_URL, { cache: 'reload' });
+        const response = await fetch(await resolveVoiceUrl(CONFIRMATION_VOICE_URL));
         const audioData = await response.arrayBuffer();
         const decoded = await ctx.decodeAudioData(audioData.slice(0));
         if (!cancelled) decodedVoiceBufferRef.current = decoded;
@@ -201,15 +214,18 @@ const PaymentProviders = () => {
   }, []);
 
   const playConfirmationVoice = useCallback(() => {
+    if (isVoiceMuted()) return;
     const now = Date.now();
     if (now - lastVoicePlayRef.current < 500) return;
     lastVoicePlayRef.current = now;
     setShowVoiceReplay(false);
 
-    const playHtmlAudio = () => {
+    const playHtmlAudio = async () => {
       try {
         activeConfirmationAudioRef.current?.pause();
-        const a = confirmationAudioRef.current || new Audio(CONFIRMATION_VOICE_URL);
+        const voiceSrc = await resolveVoiceUrl(CONFIRMATION_VOICE_URL).catch(() => CONFIRMATION_VOICE_URL);
+        const a = confirmationAudioRef.current || new Audio(voiceSrc);
+        if (a.src !== voiceSrc) a.src = voiceSrc;
         activeConfirmationAudioRef.current = a;
         a.preload = 'auto';
         a.setAttribute('playsinline', 'true');
@@ -221,7 +237,7 @@ const PaymentProviders = () => {
         if (p && typeof p.catch === 'function') {
           p.catch(() => {
             try {
-              const freshAudio = new Audio(CONFIRMATION_VOICE_URL);
+              const freshAudio = new Audio(voiceSrc);
               activeConfirmationAudioRef.current = freshAudio;
               freshAudio.preload = 'auto';
               freshAudio.setAttribute('playsinline', 'true');
@@ -1288,7 +1304,6 @@ return <div className="min-h-screen bg-[#efefef] pb-24">
 
       <audio
         ref={confirmationAudioRef}
-        src={CONFIRMATION_VOICE_URL}
         preload="auto"
         playsInline
         hidden
