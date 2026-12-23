@@ -56,6 +56,8 @@ const VoicePromptControls = () => {
     } else if (path.startsWith('/payment/')) {
       sequence = [VOICES.paymentMethod];
       key = `${path}:${providerName}`;
+    } else if (path === '/offline-mode') {
+      sequence = [VOICES.offline];
     }
     if (sequence.length) {
       playVoiceSequence(sequence, key);
