@@ -33,7 +33,8 @@ export function receiverVoiceFor(providerName?: string | null, categoryName?: st
   const category = (categoryName || '').toLowerCase();
   const isVoice = /ku ?hadal|voice|hadal/.test(category);
   const pkg = (packageName || '').toLowerCase();
-  if (/arday|student/.test(category) || /arday|student/.test(pkg)) return VOICES.receiverAdslArday;
+  // Live catalog spells it 'ADSL ARDEY KII HORE' (e), not 'arday' (a) — match both, before generic ADSL.
+  if (/ard[ae]y|student/.test(category) || /ard[ae]y|student/.test(pkg) || /ard[ae]y|student/.test(provider)) return VOICES.receiverAdslArday;
   if (category.includes('adsl')) return VOICES.receiverAdsl;
   if (category.includes('5g')) return VOICES.receiver5g;
   if (category.includes('dsl')) return VOICES.receiverDsl;

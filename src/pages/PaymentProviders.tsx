@@ -174,7 +174,7 @@ const PaymentProviders = () => {
   useEffect(() => {
     if (!showPaymentModal) return;
     playVoiceSequence(
-      [VOICES.payerNumber, receiverVoiceFor(providerName, categoryName, packageData?.name)],
+      [VOICES.payerNumber, receiverVoiceFor(providerName, categoryName, [packageData?.name, packageData?.package_name, packageData?.connection_type_label, packageData?.category_name, packageData?.categoryName].filter(Boolean).join(' '))],
       `payment-modal:${providerName}:${categoryName}`,
       true,
     );
