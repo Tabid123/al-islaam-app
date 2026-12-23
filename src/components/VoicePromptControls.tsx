@@ -62,6 +62,11 @@ const VoicePromptControls = () => {
     if (sequence.length) {
       playVoiceSequence(sequence, key);
       setCanReplay(true);
+    } else if (path === '/') {
+      // Phone entry screen: PhoneInput plays phone/otp prompts per step
+      // (it only mounts after the splash, and only for unverified users).
+      // Don't stopVoice here or it would kill that prompt; replay/mute stay.
+      setCanReplay(true);
     } else {
       stopVoice();
       setCanReplay(hasLastVoice());

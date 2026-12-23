@@ -14,6 +14,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import { VOICES, playVoiceSequence } from '@/lib/voicePrompts';
 
 const ACQUISITION_SOURCES: { key: string; label: string; emoji: string; logo: string }[] = [
   { key: 'tiktok',    label: 'TikTok',         emoji: '🎵', logo: 'https://cdn.simpleicons.org/tiktok/000000' },
@@ -44,6 +45,15 @@ const PhoneInput = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { t } = useLanguage();
+
+  // Voice prompt per step: phone entry, then OTP code entry (and back).
+  // Shared player: no overlap, mute/replay handled by VoicePromptControls.
+  useEffect(() => {
+    playVoiceSequence(
+      [isCodeSent ? VOICES.otp : VOICES.phone],
+      isCodeSent ? 'phone-input:otp' : 'phone-input:phone',
+    );
+  }, [isCodeSent]);
 
   const generateVerificationCode = () => {
     return Math.floor(1000 + Math.random() * 9000).toString();
