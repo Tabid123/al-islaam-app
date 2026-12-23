@@ -27,6 +27,9 @@ export const VOICES = {
   receiverAdslArday: '/voices/receiver-adsl-arday.mp3',
   // Copied from Iftin-Resellers-System offline mode prompt (public/audio/offline.wav).
   offline: '/voices/offline.mp3',
+  // Copied from Iftin-Resellers-System (public/audio/phone.wav + otp.wav).
+  phone: '/voices/phone.mp3',
+  otp: '/voices/otp.mp3',
 } as const;
 
 /** Receiver-number prompt for a provider/category, or null if none recorded. */
