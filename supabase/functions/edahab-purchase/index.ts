@@ -1,7 +1,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { normalizeProviderSlug, getDeliveryInstruction, queueDeliveryWithBundling, applyFlow870PackageConfig, buildUssdCode, isUssdMalformed, hasActiveDelivery } from './delivery.ts';
+import { normalizeProviderSlug, getDeliveryInstruction, queueDeliveryWithBundling, applyFlow870PackageConfig, buildUssdCode, isUssdMalformed, hasActiveDelivery, resolvePreparedMaamuusInstruction } from './delivery.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -104,7 +104,12 @@ serve(async (req) => {
     if (!credentials?.is_active || !credentials?.api_key || !credentials?.api_secret) {
       return json({ error: 'edahab_inactive', message: 'eDahab API lama diyaarin.', safe_to_retry: true }, 409);
     }
-    if (pkg.is_discovery_root) {
+    // Prepared Maamuus checks out like a normal package; only true
+    // discovery roots (no known menus) are unsupported on eDahab API.
+    const preparedInstruction = pkg.is_discovery_root
+      ? await resolvePreparedMaamuusInstruction(admin, pkg)
+      : null;
+    if (pkg.is_discovery_root && !preparedInstruction) {
       return json({ error: 'discovery_api_not_supported', message: 'Maamuus hadda eDahab API laguma bixin karo.', safe_to_retry: true }, 422);
     }
 
@@ -144,7 +149,7 @@ serve(async (req) => {
         return json({ error: 'somlink_package_not_configured', message: 'Xirmadan Somlink si sax ah looma diyaarin.', safe_to_retry: true }, 409);
       }
     } else if (!amtelEnabled) {
-      instruction = await getDeliveryInstruction(admin, pkg.provider_id, pkg.id, pkg.category_id);
+      instruction = preparedInstruction || await getDeliveryInstruction(admin, pkg.provider_id, pkg.id, pkg.category_id);
       const { count, error: bundleError } = await admin.from('package_delivery_rules')
         .select('id', { head: true, count: 'exact' }).eq('source_package_id', pkg.id).eq('is_active', true);
       if (bundleError) throw bundleError;

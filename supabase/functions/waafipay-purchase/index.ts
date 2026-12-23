@@ -1,7 +1,7 @@
 import { paymentFailure } from './errors.ts';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { normalizeProviderSlug, getDeliveryInstruction, queueDeliveryWithBundling, applyFlow870PackageConfig, buildUssdCode, isUssdMalformed, hasActiveDelivery } from './delivery.ts';
+import { normalizeProviderSlug, getDeliveryInstruction, queueDeliveryWithBundling, applyFlow870PackageConfig, buildUssdCode, isUssdMalformed, hasActiveDelivery, resolvePreparedMaamuusInstruction } from './delivery.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -107,8 +107,13 @@ serve(async req => {
     if (!pkg || !pkg.is_active || !provider?.is_active || provider.payment_mode !== 'waafipay_api') {
       return json({ error: 'package_not_available', message: 'Xirmada ama WaafiPay ma shaqaynayo.' }, 404);
     }
+    // Prepared Maamuus: known menu1+menu2 / package-linked *212* instruction
+    // -> normal checkout, no discovery session required (PR #43 frontend bypass).
+    const preparedInstruction = pkg.is_discovery_root
+      ? await resolvePreparedMaamuusInstruction(admin, pkg)
+      : null;
     let discoveryOffer: any = null;
-    if (pkg.is_discovery_root) {
+    if (pkg.is_discovery_root && !preparedInstruction) {
       if (!UUID.test(discoveryId) || !/^\d+$/.test(discoveryIndex) || !Number.isFinite(Number(body.expected_price))) {
         return json({ error: 'discovery_selection_required', message: 'Dib u baar Maamuus, kadib dooro xirmada aad rabto.', safe_to_retry: true }, 422);
       }
@@ -164,7 +169,7 @@ serve(async req => {
       }
     }
     if (!discoveryOffer && !isSomlink && !amtelEnabled) {
-      instruction = await getDeliveryInstruction(admin, pkg.provider_id, pkg.id, pkg.category_id);
+      instruction = preparedInstruction || await getDeliveryInstruction(admin, pkg.provider_id, pkg.id, pkg.category_id);
       const { count, error: bundleError } = await admin.from('package_delivery_rules').select('id', { head: true, count: 'exact' }).eq('source_package_id', pkg.id).eq('is_active', true);
       if (bundleError) throw bundleError;
       bundleCount = count || 0;
