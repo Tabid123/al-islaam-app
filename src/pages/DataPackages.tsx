@@ -526,6 +526,8 @@ const DataPackages = () => {
             ussdCode: pkg.ussd_code,
             phonePrefix: (pkg as any).phone_prefix || null,
             isDiscoveryRoot: !!(pkg as any).is_discovery_root,
+            menu1: (pkg as any).menu1 || null,
+            menu2: (pkg as any).menu2 || null,
           });
 
           return (
@@ -590,7 +592,9 @@ const DataPackages = () => {
                 validity: pkg.validity_days,
                 ussdCode: pkg.ussd_code,
                 phonePrefix: (pkg as any).phone_prefix || null,
-                isDiscoveryRoot: !!(pkg as any).is_discovery_root
+                isDiscoveryRoot: !!(pkg as any).is_discovery_root,
+                menu1: (pkg as any).menu1 || null,
+                menu2: (pkg as any).menu2 || null
               })}
               className={`w-full ${getBrandButtonClass(providerName)} text-white font-semibold py-3 rounded-lg hover:opacity-90 transition-opacity`}
             >

@@ -139,6 +139,15 @@ const PaymentProviders = () => {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showConfirmationScreen, setShowConfirmationScreen] = useState(false);
   const [showVoiceReplay, setShowVoiceReplay] = useState(false);
+  const [preparedFromDb, setPreparedFromDb] = useState(false);
+  useEffect(() => {
+    if (!packageData?.id || !packageData?.isDiscoveryRoot) return;
+    let cancelled = false;
+    supabase.from('data_packages_config').select('menu1,menu2').eq('id', packageData.id).maybeSingle()
+      .then(({ data }: any) => { if (!cancelled && data?.menu1 && data?.menu2) setPreparedFromDb(true); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [packageData?.id, packageData?.isDiscoveryRoot]);
 
   // Schedule delivery for later — lacagta hadda, xirmada waqti kadib
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -165,7 +174,7 @@ const PaymentProviders = () => {
   useEffect(() => {
     if (!showPaymentModal) return;
     playVoiceSequence(
-      [VOICES.payerNumber, receiverVoiceFor(providerName, categoryName)],
+      [VOICES.payerNumber, receiverVoiceFor(providerName, categoryName, packageData?.name)],
       `payment-modal:${providerName}:${categoryName}`,
       true,
     );
@@ -615,8 +624,19 @@ const PaymentProviders = () => {
       return;
     }
 
+    // Prepared Maamuus (Riyokaab style): menu1+menu2 already known, or a
+    // package-linked *212* delivery instruction exists -> send directly,
+    // no discovery queue, even if is_discovery_root flag is still on in DB.
+    const isPreparedMaamuus = !!(
+      preparedFromDb ||
+      (packageData?.menu1 && packageData?.menu2) ||
+      (deliveryInstructions || []).some((inst: any) =>
+        inst.package_id && packageData?.id && inst.package_id === packageData.id &&
+        String(inst.code_template || '').trim().startsWith('*212*') &&
+        String(inst.code_template || '').includes('|'))
+    );
     // Discovery root package: scan the operator menu for this receiver before payment
-    if (packageData?.isDiscoveryRoot && !packageData?.discoveryLabel) {
+    if (packageData?.isDiscoveryRoot && !packageData?.discoveryLabel && !isPreparedMaamuus) {
       navigate(`/discover/${provider}`, {
         state: {
           rootPackage: packageData,
