@@ -373,6 +373,22 @@ const PaymentProviders = () => {
         return '';
     }
   }, []);
+  // Accepted payer prefixes for a payment method. An admin-set prefix_code
+  // always wins (one or more 2-digit prefixes, space/comma separated, e.g.
+  // "62 65"). Without it, eDahab/Somtel defaults to 62 and 65, EVC/Hormuud
+  // to 61 and 77, and other methods to their single provider prefix.
+  const getAcceptedPaymentPrefixes = useCallback((payment: { provider_name?: string | null; prefix_code?: string | null } | undefined | null): string[] => {
+    const adminPrefixes = (payment?.prefix_code || '')
+      .split(/[\s,]+/)
+      .map((prefix) => prefix.trim())
+      .filter((prefix) => /^\d{2}$/.test(prefix));
+    if (adminPrefixes.length > 0) return adminPrefixes;
+    const name = payment?.provider_name?.toLowerCase() || '';
+    if (name.includes('edahab') || name.includes('e-dahab') || name.includes('somtel')) return ['62', '65'];
+    if (name.includes('evc') || name.includes('hormuud')) return ['61', '77'];
+    const fallback = getProviderPrefix(payment?.provider_name || '');
+    return fallback ? [fallback] : [];
+  }, [getProviderPrefix]);
   const getBrandBackgroundClass = useCallback((providerName: string) => {
     const providerLower = providerName?.toLowerCase() || '';
     switch (providerLower) {
@@ -498,14 +514,14 @@ const PaymentProviders = () => {
     setPaymentNumberError('');
     const selectedPayment = paymentProviders.find(p => p.id === paymentId);
     if (selectedPayment) {
-      const prefix = selectedPayment.prefix_code || getProviderPrefix(selectedPayment.provider_name);
+      const prefix = getAcceptedPaymentPrefixes(selectedPayment)[0] || '';
       setPaymentProviderPrefix(prefix);
       // Only set prefix if user doesn't have a pre-filled sender phone
       if (!offlineSenderRef.current) {
         setPaymentNumber(prefix);
       }
     }
-  }, [paymentProviders, getProviderPrefix, isReallyOnline, isOfflineFromState]);
+  }, [paymentProviders, getAcceptedPaymentPrefixes, isReallyOnline, isOfflineFromState]);
   const handlePaymentNumberChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, '');
 
@@ -516,24 +532,15 @@ const PaymentProviders = () => {
       const selectedPayment = paymentProviders.find(p => p.id === selectedProvider);
       const paymentProviderName = selectedPayment?.provider_name;
       
-      // EVC (Hormuud) accepts both 61 and 77 prefixes
-      const isEVC = paymentProviderName?.toLowerCase() === 'evc' || paymentProviderName?.toLowerCase().includes('evc');
-      const isHormuud = paymentProviderName?.toLowerCase() === 'hormuud' || paymentProviderName?.toLowerCase().includes('hormuud');
-      
-      if (value.length >= 2) {
-        if ((isEVC || isHormuud) && (value.startsWith('61') || value.startsWith('77'))) {
-          setPaymentNumberError('');
-        } else if (paymentProviderPrefix && !value.startsWith(paymentProviderPrefix)) {
-          const acceptedPrefixes = (isEVC || isHormuud) ? '61 ama 77' : paymentProviderPrefix;
-          setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${acceptedPrefixes})`);
-        } else {
-          setPaymentNumberError('');
-        }
+      const acceptedPrefixes = getAcceptedPaymentPrefixes(selectedPayment);
+
+      if (value.length >= 2 && acceptedPrefixes.length > 0 && !acceptedPrefixes.some((prefix) => value.startsWith(prefix))) {
+        setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${acceptedPrefixes.join(' ama ')})`);
       } else {
         setPaymentNumberError('');
       }
     }
-  }, [paymentProviders, selectedProvider, paymentProviderPrefix]);
+  }, [paymentProviders, selectedProvider, getAcceptedPaymentPrefixes]);
   const handleReceiverNumberChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.replace(/\D/g, '');
     if (value.length > receiverMaxLength) return;
@@ -612,15 +619,9 @@ const PaymentProviders = () => {
     const selectedPayment = currentProviders.find(p => p.id === selectedProvider);
     const paymentProviderName = selectedPayment?.provider_name;
     
-    // EVC (Hormuud) accepts both 61 and 77 prefixes
-    const isEVC = paymentProviderName?.toLowerCase() === 'evc' || paymentProviderName?.toLowerCase().includes('evc');
-    const isHormuud = paymentProviderName?.toLowerCase() === 'hormuud' || paymentProviderName?.toLowerCase().includes('hormuud');
-    
-    if ((isEVC || isHormuud) && (paymentNumber.startsWith('61') || paymentNumber.startsWith('77'))) {
-      // Valid EVC/Hormuud number
-    } else if (paymentProviderPrefix && !paymentNumber.startsWith(paymentProviderPrefix)) {
-      const acceptedPrefixes = (isEVC || isHormuud) ? '61 ama 77' : paymentProviderPrefix;
-      setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${acceptedPrefixes})`);
+    const acceptedPrefixes = getAcceptedPaymentPrefixes(selectedPayment);
+    if (acceptedPrefixes.length > 0 && !acceptedPrefixes.some((prefix) => paymentNumber.startsWith(prefix))) {
+      setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${acceptedPrefixes.join(' ama ')})`);
       return;
     }
 

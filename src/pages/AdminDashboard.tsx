@@ -5772,7 +5772,7 @@ const AdminDashboard = () => {
                       maxLength={2}
                     />
                     <p className="text-xs text-muted-foreground mt-1">
-                      {language === 'so' ? 'Tusaale: EVC=61, E-Dahab=62, Jeeb=68' : 'Example: EVC=61, E-Dahab=62, Jeeb=68'}
+                      {language === 'so' ? 'Tusaale: EVC=61 77, E-Dahab=62 65, Jeeb=68' : 'Example: EVC=61 77, E-Dahab=62 65, Jeeb=68'}
                     </p>
                   </div>
                   <div>
