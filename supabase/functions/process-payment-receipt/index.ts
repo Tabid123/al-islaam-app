@@ -472,6 +472,54 @@ async function resolveReceiverSimNumber(supabase: any, receiverSim: string): Pro
 }
 
 /**
+ * Find the active Auto Top-Up line on the SAME Android device as the
+ * receiving SIM (sibling SIM routing, parity with Najax).
+ * A device may receive the customer's payment on SIM 2 while SIM 1 is the
+ * registered Auto Top-Up line used to send the package; both SIMs on the
+ * same active device are treated as one Auto Top-Up route.
+ * Uses only columns already used by resolveReceiverSimNumber above
+ * (sim_number, sim2_number, is_active, archived_at).
+ */
+async function findSiblingAutoTopupRecord(supabase: any, normalizedReceiver: string): Promise<any | null> {
+  if (!normalizedReceiver || normalizedReceiver.length !== 9) return null;
+
+  const { data: activeDevices, error: devicesError } = await supabase
+    .from('android_devices')
+    .select('sim_number, sim2_number')
+    .eq('is_active', true)
+    .is('archived_at', null);
+
+  if (devicesError) {
+    console.error('⚠️ Sibling-SIM lookup failed (android_devices):', devicesError);
+    return null;
+  }
+
+  const matchingDevice = (activeDevices || []).find((device: any) => {
+    const sim1 = normalizeSomaliPhone(device.sim_number || '');
+    const sim2 = normalizeSomaliPhone(device.sim2_number || '');
+    return sim1 === normalizedReceiver || sim2 === normalizedReceiver;
+  });
+  if (!matchingDevice) return null;
+
+  const siblingNumbers = [matchingDevice.sim_number, matchingDevice.sim2_number]
+    .filter(Boolean)
+    .flatMap((phone: string) => {
+      const normalized = normalizeSomaliPhone(phone);
+      return [normalized, `0${normalized}`, `252${normalized}`, `+252${normalized}`];
+    });
+
+  const { data: siblingAutoTopup } = await supabase
+    .from('auto_topup_numbers')
+    .select('*')
+    .in('phone_number', siblingNumbers)
+    .eq('is_active', true)
+    .limit(1)
+    .maybeSingle();
+
+  return siblingAutoTopup || null;
+}
+
+/**
  * Determine the ROUTE for this SMS based on which SIM received it.
  * Returns: 'auto_topup' | 'payment' | 'unknown'
  */
@@ -484,8 +532,7 @@ async function determineRoute(supabase: any, resolvedSimNumber: string): Promise
     `+252${normalizedReceiver}`,
   ];
 
-  // AUTO TOP-UP IS A STRICT, INDEPENDENT ROUTE:
-  // only money received by an active auto_topup_numbers line enters Auto Top-Up.
+  // Check auto_topup_numbers FIRST (exact receiving line).
   const { data: autoTopupMatch } = await supabase
     .from('auto_topup_numbers')
     .select('id, phone_number')
@@ -496,6 +543,14 @@ async function determineRoute(supabase: any, resolvedSimNumber: string): Promise
 
   if (autoTopupMatch) {
     console.log(`🔀 ROUTE: auto_topup (receiver SIM ${normalizedReceiver} is Auto Top-Up line ${autoTopupMatch.phone_number})`);
+    return 'auto_topup';
+  }
+
+  // Sibling SIM on the same device as an active Auto Top-Up line
+  // (parity with Najax; checked before the payment route, as in Najax).
+  const siblingAutoTopup = await findSiblingAutoTopupRecord(supabase, normalizedReceiver);
+  if (siblingAutoTopup) {
+    console.log(`🔀 ROUTE: auto_topup (receiving SIM ${normalizedReceiver} shares a device with Auto Top-Up SIM ${siblingAutoTopup.phone_number})`);
     return 'auto_topup';
   }
 
@@ -513,10 +568,40 @@ async function determineRoute(supabase: any, resolvedSimNumber: string): Promise
     return 'payment';
   }
 
+  // Unresolved receiver provider name fallback (parity with Najax):
+  // Android sent a provider name that resolveReceiverSimNumber could not
+  // turn into a number, so match payment providers by name first, then
+  // fall back to Auto Top-Up if any active Auto Top-Up line exists.
+  if (normalizedReceiver.length < 7) {
+    const receiverName = (resolvedSimNumber || '').toLowerCase().trim();
+    const { data: paymentByName } = await supabase
+      .from('payment_providers_config')
+      .select('id, payment_number, provider_name')
+      .eq('is_active', true);
+
+    if (paymentByName && receiverName) {
+      for (const pp of paymentByName) {
+        if (pp.provider_name && pp.provider_name.toLowerCase().includes(receiverName)) {
+          console.log(`🔀 ROUTE: payment (provider name "${receiverName}" matches payment provider "${pp.provider_name}")`);
+          return 'payment';
+        }
+      }
+    }
+
+    const { data: allAutoTopup } = await supabase
+      .from('auto_topup_numbers')
+      .select('id, phone_number')
+      .eq('is_active', true);
+
+    if (allAutoTopup && allAutoTopup.length > 0) {
+      console.log(`🔀 ROUTE: auto_topup (unresolved provider name "${receiverName}", found ${allAutoTopup.length} active auto_topup numbers)`);
+      return 'auto_topup';
+    }
+  }
+
   console.log(`🔀 ROUTE: unknown (receiver SIM ${normalizedReceiver} is neither Auto Top-Up nor payment number)`);
   return 'unknown';
 }
-
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -676,8 +761,10 @@ serve(async (req) => {
     if (route === 'auto_topup') {
       console.log('🔄 AUTO TOP-UP ROUTE — processing auto top-up only');
       
-      // Re-resolve the exact Auto Top-Up line that received this payment.
-      // Never fall back to another Auto Top-Up number.
+      // Resolve the Auto Top-Up line for this payment: exact receiving
+      // line first, then the sibling SIM's Auto Top-Up line on the same
+      // device, then (only when the receiver could not be resolved from
+      // a provider name to a number) the first active Auto Top-Up line.
       const normalizedReceiver = normalizeSomaliPhone(resolvedSimNumber);
       const simVariants = [
         normalizedReceiver,
@@ -685,13 +772,34 @@ serve(async (req) => {
         `252${normalizedReceiver}`,
         `+252${normalizedReceiver}`,
       ];
-      const { data: autoTopupRecord } = await supabase
+      const { data: exactAutoTopupRecord } = await supabase
         .from('auto_topup_numbers')
         .select('*')
         .in('phone_number', simVariants)
         .eq('is_active', true)
         .limit(1)
         .maybeSingle();
+
+      let autoTopupRecord = exactAutoTopupRecord || null;
+      if (!autoTopupRecord) {
+        autoTopupRecord = await findSiblingAutoTopupRecord(supabase, normalizedReceiver);
+        if (autoTopupRecord) {
+          console.log(`🔀 Auto top-up via sibling SIM: receiver ${normalizedReceiver} → Auto Top-Up line ${autoTopupRecord.phone_number}`);
+        }
+      }
+      if (!autoTopupRecord && normalizedReceiver.length < 7) {
+        const { data: fallbackAutoTopup } = await supabase
+          .from('auto_topup_numbers')
+          .select('*')
+          .eq('is_active', true)
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        autoTopupRecord = fallbackAutoTopup || null;
+        if (autoTopupRecord) {
+          console.log(`🔀 Auto top-up via unresolved provider name "${resolvedSimNumber}" → first active Auto Top-Up line ${autoTopupRecord.phone_number}`);
+        }
+      }
 
       if (!autoTopupRecord) {
         console.log('❌ No active auto_topup_number found');
@@ -712,16 +820,33 @@ serve(async (req) => {
       else if (senderPrefix2 === '68') providerSearch = 'somnet';
       else if (senderPrefix2 === '62') providerSearch = 'somtel';
       else if (senderPrefix2 === '71') providerSearch = 'amtel';
+      else if (senderPrefix2 === '64') providerSearch = 'somlink';
       else providerSearch = 'hormuud';
       console.log(`📡 Sender prefix "${senderPrefix2}" → provider: ${providerSearch}`);
 
-      const { data: detectedProvider } = await supabase
+      let { data: detectedProvider } = await supabase
         .from('providers_config')
         .select('id, provider_name')
         .ilike('provider_name', `%${providerSearch}%`)
         .eq('is_active', true)
         .limit(1)
         .maybeSingle();
+
+      // Prefix 64 maps to Somlink, but only if an active Somlink provider
+      // is actually configured; otherwise keep the previous Hormuud
+      // default instead of leaving the receipt unmatched.
+      if (!detectedProvider && providerSearch === 'somlink') {
+        console.log('⚠️ Auto top-up: no active Somlink provider configured for prefix "64", falling back to hormuud');
+        providerSearch = 'hormuud';
+        const { data: fallbackProvider } = await supabase
+          .from('providers_config')
+          .select('id, provider_name')
+          .ilike('provider_name', `%${providerSearch}%`)
+          .eq('is_active', true)
+          .limit(1)
+          .maybeSingle();
+        detectedProvider = fallbackProvider;
+      }
 
       if (!detectedProvider) {
         console.log(`⚠️ Auto top-up: provider not found for prefix "${senderPrefix2}"`);
@@ -735,36 +860,126 @@ serve(async (req) => {
         );
       }
 
-      // Match ONLY packages configured under this exact Auto Top-Up number.
-      // The sender's network prefix determines which provider package is eligible.
-      const { data: matchingCustomPkgs, error: packageMatchError } = await supabase
-        .from('auto_topup_packages')
-        .select('*')
-        .eq('topup_number_id', autoTopupRecord.id)
-        .eq('selling_price', Number(amount))
-        .eq('is_active', true)
-        .ilike('provider_name', `%${providerSearch}%`)
-        .order('created_at', { ascending: true })
-        .limit(2);
+      // ===== TIER A: PHONE-PACKAGE MAPPINGS (parity with Najax) =====
+      // If the sender has active auto_topup_phone_mappings, they are
+      // EXCLUSIVE: match custom_amount (comma-separated list) exactly, or
+      // the mapped package's selling_price when no custom_amount is set.
+      // A mismatch is unmatched with NO fallback to general matching.
+      let customPkg: any = null;
+      let matchNote = '';
 
-      if (packageMatchError) {
-        console.error('❌ Auto top-up package lookup failed:', packageMatchError);
-        throw packageMatchError;
+      const { data: phoneMappings, error: phoneMappingsError } = await supabase
+        .from('auto_topup_phone_mappings')
+        .select('*')
+        .in('phone_number', senderVariants)
+        .eq('is_active', true);
+
+      if (phoneMappingsError) {
+        // Never break general matching if the mappings table is missing
+        // or unreadable; log and fall through to Tier B.
+        console.error('⚠️ Auto top-up phone mappings lookup failed, falling back to general matching:', phoneMappingsError);
       }
 
-      let customPkg: any = null;
-      if ((matchingCustomPkgs || []).length === 1) {
-        customPkg = matchingCustomPkgs![0];
-      } else if ((matchingCustomPkgs || []).length > 1) {
-        console.error(`❌ Auto top-up ambiguous: multiple packages match $${amount} for ${providerSearch}`);
-        await supabase.from('payment_receipts').update({
-          status: 'unmatched',
-          admin_notes: `Route: auto_topup | Multiple packages match $${amount} for ${providerSearch} on Auto Top-Up ${autoTopupRecord.phone_number}`
-        }).eq('id', receipt.id);
-        return new Response(
-          JSON.stringify({ success: true, message: 'Auto top-up amount is ambiguous', matching_strategy: 'auto_topup_ambiguous_package' }),
-          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
-        );
+      if (!phoneMappingsError && phoneMappings && phoneMappings.length > 0) {
+        // Deterministic order when created_at is available.
+        phoneMappings.sort((a: any, b: any) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+        const mappedPkgIds = phoneMappings.filter((m: any) => m.package_id).map((m: any) => m.package_id);
+        const { data: mappedPkgs } = mappedPkgIds.length > 0
+          ? await supabase
+              .from('auto_topup_packages')
+              .select('*')
+              .in('id', mappedPkgIds)
+              .eq('is_active', true)
+              .order('created_at', { ascending: true })
+          : { data: [] };
+
+        console.log(`📌 Phone mapping found: ${normalizedSender} → ${mappedPkgIds.length} mapped package(s)`);
+
+        const amountCents = Math.round(Number(amount) * 100);
+        const matchedMapping = phoneMappings.find((m: any) => {
+          const pkg = (mappedPkgs || []).find((p: any) => p.id === m.package_id);
+          if (!pkg) return false;
+          if (m.custom_amount) {
+            const customAmounts = String(m.custom_amount).split(',').map((a: string) => parseFloat(a.trim())).filter((a: number) => !isNaN(a));
+            return customAmounts.some((ca: number) => Math.round(ca * 100) === amountCents);
+          }
+          return Math.round(Number(pkg.selling_price) * 100) === amountCents;
+        });
+        const matchedPkg = matchedMapping ? (mappedPkgs || []).find((p: any) => p.id === matchedMapping.package_id) : null;
+
+        if (matchedPkg) {
+          customPkg = matchedPkg;
+          matchNote = `Tier A phone mapping (custom: ${matchedMapping.custom_amount || 'none'}, selling: $${matchedPkg.selling_price})`;
+          console.log(`✅ Phone mapping match: amount $${amount} == ${matchedPkg.package_name} (${matchNote})`);
+        } else {
+          const priceList = phoneMappings.map((m: any) => {
+            const pkg = (mappedPkgs || []).find((p: any) => p.id === m.package_id);
+            const expected = m.custom_amount ? `custom:$${m.custom_amount}` : `$${pkg?.selling_price}`;
+            return `${pkg?.package_name || '?'}(${expected})`;
+          }).join(', ');
+          console.log(`❌ Phone mapping mismatch: amount $${amount} not in [${priceList}] → UNMATCHED (no fallback)`);
+          await supabase.from('payment_receipts').update({
+            status: 'unmatched',
+            admin_notes: `Route: auto_topup | Phone mapping: ${normalizedSender} → [${priceList}] but received $${amount} | SIM: ${resolvedSimNumber}`
+          }).eq('id', receipt.id);
+          return new Response(
+            JSON.stringify({ success: true, message: 'Phone mapped but amount mismatch', matching_strategy: 'auto_topup_mapping_mismatch' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+          );
+        }
+      } else {
+        // ===== TIER B: GENERAL EXACT MATCH (parity with Najax) =====
+        // Packages configured under this Auto Top-Up number at exactly the
+        // received amount. Sender prefix provider first; if none, retry
+        // dropping the provider filter (same number + price, any provider).
+        // Duplicates: pick the deterministic first by created_at and log,
+        // instead of leaving the receipt unmatched as ambiguous.
+        const { data: matchingCustomPkgs, error: packageMatchError } = await supabase
+          .from('auto_topup_packages')
+          .select('*')
+          .eq('topup_number_id', autoTopupRecord.id)
+          .eq('selling_price', Number(amount))
+          .eq('is_active', true)
+          .ilike('provider_name', `%${providerSearch}%`)
+          .order('created_at', { ascending: true })
+          .limit(2);
+
+        if (packageMatchError) {
+          console.error('❌ Auto top-up package lookup failed:', packageMatchError);
+          throw packageMatchError;
+        }
+
+        if (matchingCustomPkgs && matchingCustomPkgs.length > 0) {
+          customPkg = matchingCustomPkgs[0];
+          matchNote = 'Tier B general match';
+          if (matchingCustomPkgs.length > 1) {
+            matchNote += ` | duplicate packages match $${amount} for ${providerSearch}, picked first by created_at: ${customPkg.package_name} (${customPkg.id})`;
+            console.log(`⚠️ Auto top-up duplicates: multiple packages match $${amount} for ${providerSearch} on ${autoTopupRecord.phone_number}; picked first by created_at: ${customPkg.package_name} (${customPkg.id})`);
+          }
+        } else {
+          const { data: fallbackPkgs, error: fallbackError } = await supabase
+            .from('auto_topup_packages')
+            .select('*')
+            .eq('topup_number_id', autoTopupRecord.id)
+            .eq('selling_price', Number(amount))
+            .eq('is_active', true)
+            .order('created_at', { ascending: true })
+            .limit(2);
+
+          if (fallbackError) {
+            console.error('❌ Auto top-up cross-provider package lookup failed:', fallbackError);
+            throw fallbackError;
+          }
+
+          if (fallbackPkgs && fallbackPkgs.length > 0) {
+            customPkg = fallbackPkgs[0];
+            matchNote = `Tier B cross-provider match (sender provider ${providerSearch}, package provider ${customPkg.provider_name || 'unknown'})`;
+            if (fallbackPkgs.length > 1) {
+              matchNote += ` | duplicate packages match $${amount} across providers, picked first by created_at: ${customPkg.package_name} (${customPkg.id})`;
+            }
+            console.log(`⚠️ Auto top-up cross-provider match: no ${providerSearch} package for $${amount}, matched ${customPkg.package_name} (${customPkg.provider_name || 'unknown provider'}) on ${autoTopupRecord.phone_number}`);
+          }
+        }
       }
 
       if (!customPkg) {
@@ -858,7 +1073,7 @@ serve(async (req) => {
         matched_order_id: autoOrder.id,
         matching_strategy: 'auto_topup',
         processed_at: new Date().toISOString(),
-        admin_notes: `Route: auto_topup | ${packageName} for sender ${normalizedSender} via ${detectedProvider.provider_name} | SIM: ${resolvedSimNumber}`
+        admin_notes: `Route: auto_topup | ${packageName} for sender ${normalizedSender} via ${detectedProvider.provider_name} | ${matchNote} | SIM: ${resolvedSimNumber}`
       }).eq('id', receipt.id);
 
       // Queue delivery — check auto_topup_delivery_rules first
