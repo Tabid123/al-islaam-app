@@ -5768,8 +5768,8 @@ const AdminDashboard = () => {
                     <Input
                       value={newPaymentProvider.prefix_code}
                       onChange={(e) => setNewPaymentProvider({ ...newPaymentProvider, prefix_code: e.target.value })}
-                      placeholder="61, 62, 68..."
-                      maxLength={2}
+                      placeholder="61 77, 62 65, 68..."
+                      maxLength={11}
                     />
                     <p className="text-xs text-muted-foreground mt-1">
                       {language === 'so' ? 'Tusaale: EVC=61 77, E-Dahab=62 65, Jeeb=68' : 'Example: EVC=61 77, E-Dahab=62 65, Jeeb=68'}
