@@ -1,5 +1,52 @@
 -- Maamuus $0.60 resend unblock (order stuck after manual retry).
 --
+-- SCHEMA AUDIT (2026-12-25, corrected after live error
+-- "relation public.verified_receipts does not exist"):
+-- There is NO public.verified_receipts table in Al-Islaam. The real
+-- receipts table is public.payment_receipts (id, sender_phone, amount,
+-- receiver_sim, sms_body, tx_id, status, matched_order_id, ...).
+-- public.app_settings columns are setting_key / setting_value /
+-- text_value -- NOT key/value. This migration intentionally does not
+-- read either table; every table/column below was checked against
+-- repo migrations (20260920132125 base schema + later ALTERs):
+--   public.delivery_queue: id, order_id, provider_name, receiver_phone,
+--     ussd_code, status, attempts, error_message, android_device_id,
+--     sim_slot, last_attempt_at, completed_at, provider_response,
+--     scheduled_at, dispatched_at, dispatch_device_id, created_at,
+--     lease_expires_at, lease_device_id, lease_renewed_at
+--   public.orders: id, receiver_phone, package_id, provider_id, status,
+--     delivery_status, delivery_notes, delivered_at, manual_action_by,
+--     manual_action_at, manual_action_note, manual_action_email,
+--     manual_action_type, discovery_root_id, scheduled_for,
+--     pending_since (20261220165000), created_at, updated_at
+--   public.data_packages_config: id, provider_id, phone_prefix
+--   public.providers_config: id, provider_name
+--   functions: public.is_admin(), public.is_provider_delivery_failure(text),
+--     public.admin_mark_order_delivered(uuid,text),
+--     public.record_admin_order_retry(uuid), private.expire_al_pending()
+
+-- Preflight: fail clearly, before any change, if the real schema is absent.
+DO $$
+BEGIN
+  IF to_regclass('public.payment_receipts') IS NULL THEN
+    RAISE EXCEPTION 'public.payment_receipts missing - wrong database/project';
+  END IF;
+  IF to_regclass('public.delivery_queue') IS NULL
+     OR to_regclass('public.orders') IS NULL THEN
+    RAISE EXCEPTION 'delivery_queue/orders missing - wrong database/project';
+  END IF;
+  PERFORM 1 FROM information_schema.columns
+   WHERE table_schema='public' AND table_name='app_settings'
+     AND column_name IN ('setting_key','setting_value','text_value')
+   HAVING count(*)=3;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'app_settings setting_key/setting_value/text_value missing';
+  END IF;
+END $$;
+
+-- Idempotent guard for the one later-added column this file relies on.
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS pending_since timestamptz;
+--
 -- 1) private.expire_al_pending() flipped the order to failed after the
 --    six-minute timeout but left queue rows in 'verification_required'
 --    untouched forever. al_admin_resolve() then always raised
