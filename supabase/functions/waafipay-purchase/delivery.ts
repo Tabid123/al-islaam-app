@@ -164,6 +164,13 @@ function isUssdMalformed(ussd: string): { malformed: boolean; reason?: string } 
   ) {
     return { malformed: true, reason: `Template malformed: ${ussd}` };
   }
+  // Menu flows (Maamuus *212*, *870*, *866*) must carry the receiver:
+  // *212*<9-digit receiver>#|menu1,menu2. A bare '*212*|menu1,menu2'
+  // (prepared package base stored without receiver) must never queue.
+  const menuMatch = ussd.trim().match(/^\*(212|870|866)\*/);
+  if (menuMatch && !new RegExp(`^\\*${menuMatch[1]}\\*\\d{9}#(\\|[^,|]+,.+)?$`).test(ussd.trim())) {
+    return { malformed: true, reason: `Menu USSD missing receiver/menu: ${ussd}` };
+  }
   return { malformed: false };
 }
 
@@ -289,7 +296,15 @@ async function resolvePreparedMaamuusInstruction(supabase: any, pkg: any) {
   const linked = (data || []).find((inst: any) =>
     String(inst.code_template || '').trim().startsWith('*212*') &&
     String(inst.code_template || '').includes('|'));
-  if (linked) return linked;
+  if (linked) {
+    // A linked template without {receiver_phone} (bare '*212*|menu1,menu2')
+    // would queue a malformed code; rebuild it with the receiver slot.
+    if (!String(linked.code_template).includes('{receiver_phone}')) {
+      const suffix = String(linked.code_template).substring(String(linked.code_template).indexOf('|'));
+      return { ...linked, code_template: `*212*{receiver_phone}#${suffix}` };
+    }
+    return linked;
+  }
   if (menu1 && menu2) {
     return {
       code_template: `*212*{receiver_phone}#|${menu1},${menu2}`,
