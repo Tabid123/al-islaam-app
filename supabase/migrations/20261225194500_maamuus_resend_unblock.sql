@@ -35,11 +35,9 @@ BEGIN
      OR to_regclass('public.orders') IS NULL THEN
     RAISE EXCEPTION 'delivery_queue/orders missing - wrong database/project';
   END IF;
-  PERFORM 1 FROM information_schema.columns
-   WHERE table_schema='public' AND table_name='app_settings'
-     AND column_name IN ('setting_key','setting_value','text_value')
-   HAVING count(*)=3;
-  IF NOT FOUND THEN
+  IF (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='app_settings'
+         AND column_name IN ('setting_key','setting_value','text_value')) <> 3 THEN
     RAISE EXCEPTION 'app_settings setting_key/setting_value/text_value missing';
   END IF;
 END $$;
