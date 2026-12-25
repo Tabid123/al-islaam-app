@@ -262,12 +262,21 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     const provider = catalogProviders.find((p: any) => p.id === selectedPkg.provider_id);
     const providerName = provider?.provider_name || order.provider_name || 'unknown';
     const instruction = await getRetryInstruction(selectedPkg.provider_id, selectedPkg.category_id, selectedPkg.id);
-    const template = String(
-      selectedPkg.ussd_code ||
-      instruction?.code_template ||
-      instruction?.ussd_code ||
-      ''
-    ).trim();
+    // Prepared Maamuus packages store only the bare base ('*212*') in
+    // ussd_code; the full template '*212*{receiver_phone}#|menu1,menu2'
+    // lives in the delivery instruction (Riyokaab keeps the full
+    // template on the package). Preferring the bare base queued the
+    // malformed '*212*|menu1,menu2' with no receiver. Use the
+    // instruction template whenever the package code is a bare menu
+    // prefix or lacks the receiver slot the instruction has, and
+    // synthesise the receiver slot if neither has it.
+    const pkgTemplate = String(selectedPkg.ussd_code || '').trim();
+    const instrTemplate = String(instruction?.code_template || instruction?.ussd_code || '').trim();
+    let template = pkgTemplate || instrTemplate;
+    const bareMenuPrefix = /^\*(212|870|866|101)\*?$/.test(pkgTemplate);
+    if (bareMenuPrefix || (pkgTemplate && !pkgTemplate.includes('{receiver_phone}') && instrTemplate.includes('{receiver_phone}'))) {
+      template = instrTemplate || `${pkgTemplate.replace(/\*$/, '')}*{receiver_phone}#`;
+    }
 
     const somlinkBundleId = selectedPkg.somlink_bundle_id != null ? Number(selectedPkg.somlink_bundle_id) : null;
     const isSomlink = providerName.toLowerCase().includes('somlink') && !!somlinkBundleId;
@@ -351,6 +360,12 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     const unresolved = /\{[^}]+\}/.test(newUssd);
     if (unresolved) {
       toast.error(isSo ? 'Delivery code-ka xirmada placeholders ayaa ka maqan' : 'Selected package delivery code has unresolved placeholders');
+      return;
+    }
+    // Menu flows must carry the receiver: *212*<9 digits>#|menu1,menu2.
+    // Never queue a bare '*212*|menu1,menu2' again.
+    if (/^\*(212|870|866)\*/.test(newUssd.trim()) && !/^\*(212|870|866)\*\d{9}#(\|[^,|]+,.+)?$/.test(newUssd.trim())) {
+      toast.error(isSo ? 'Delivery code-ka lambarka qaataha waa ka maqan yahay' : 'Delivery code is missing the receiver number');
       return;
     }
 

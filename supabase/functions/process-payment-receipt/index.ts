@@ -290,6 +290,13 @@ function isUssdMalformed(ussd: string): { malformed: boolean; reason?: string } 
   ) {
     return { malformed: true, reason: `Template malformed: ${ussd}` };
   }
+  // Menu flows (Maamuus *212*, *870*, *866*) must carry the receiver:
+  // *212*<9-digit receiver>#|menu1,menu2. A bare '*212*|menu1,menu2'
+  // (prepared package base stored without receiver) must never queue.
+  const menuMatch = ussd.trim().match(/^\*(212|870|866)\*/);
+  if (menuMatch && !new RegExp(`^\\*${menuMatch[1]}\\*\\d{9}#(\\|[^,|]+,.+)?$`).test(ussd.trim())) {
+    return { malformed: true, reason: `Menu USSD missing receiver/menu: ${ussd}` };
+  }
   return { malformed: false };
 }
 
@@ -346,7 +353,15 @@ async function resolvePreparedMaamuusInstruction(supabase: any, pkg: any) {
   const linked = (data || []).find((inst: any) =>
     String(inst.code_template || '').trim().startsWith('*212*') &&
     String(inst.code_template || '').includes('|'));
-  if (linked) return linked;
+  if (linked) {
+    // A linked template without {receiver_phone} (bare '*212*|menu1,menu2')
+    // would queue a malformed code; rebuild it with the receiver slot.
+    if (!String(linked.code_template).includes('{receiver_phone}')) {
+      const suffix = String(linked.code_template).substring(String(linked.code_template).indexOf('|'));
+      return { ...linked, code_template: `*212*{receiver_phone}#${suffix}` };
+    }
+    return linked;
+  }
   if (menu1 && menu2) {
     return {
       code_template: `*212*{receiver_phone}#|${menu1},${menu2}`,
@@ -978,6 +993,54 @@ serve(async (req) => {
               matchNote += ` | duplicate packages match $${amount} across providers, picked first by created_at: ${customPkg.package_name} (${customPkg.id})`;
             }
             console.log(`⚠️ Auto top-up cross-provider match: no ${providerSearch} package for $${amount}, matched ${customPkg.package_name} (${customPkg.provider_name || 'unknown provider'}) on ${autoTopupRecord.phone_number}`);
+          }
+        }
+
+        if (!customPkg) {
+          // ===== TIER C: CROSS-NUMBER CATALOG MATCH =====
+          // The package catalog is grouped under Auto Top-Up numbers for
+          // admin, but a sender pays whichever receiving line they were
+          // given (e.g. Somtel sender pays the Hormuud/Somnet line
+          // 610891818 while the Somtel packages sit under the Somtel
+          // line). Tier B only searched the receiving number, so an
+          // active $0.10 Somtel package existed yet the receipt was
+          // unmatched ("Ma jiro xirmo $0.1 - SOMTEL"). Search the whole
+          // active catalog: sender provider first, then any provider.
+          // Delivery is queued by provider_name, so the correct
+          // provider device still sends it.
+          const { data: crossNumberPkgs, error: crossNumberError } = await supabase
+            .from('auto_topup_packages')
+            .select('*')
+            .eq('selling_price', Number(amount))
+            .eq('is_active', true)
+            .ilike('provider_name', `%${providerSearch}%`)
+            .order('created_at', { ascending: true })
+            .limit(2);
+          if (crossNumberError) {
+            console.error('❌ Auto top-up cross-number package lookup failed:', crossNumberError);
+            throw crossNumberError;
+          }
+          if (crossNumberPkgs && crossNumberPkgs.length > 0) {
+            customPkg = crossNumberPkgs[0];
+            matchNote = `Tier C cross-number match (received on ${autoTopupRecord.phone_number}, package ${customPkg.package_name} under another Auto Top-Up number)`;
+            console.log(`⚠️ Auto top-up cross-number match: $${amount} ${providerSearch} matched ${customPkg.package_name} (topup_number_id ${customPkg.topup_number_id}) received on ${autoTopupRecord.phone_number}`);
+          } else {
+            const { data: crossAnyPkgs, error: crossAnyError } = await supabase
+              .from('auto_topup_packages')
+              .select('*')
+              .eq('selling_price', Number(amount))
+              .eq('is_active', true)
+              .order('created_at', { ascending: true })
+              .limit(2);
+            if (crossAnyError) {
+              console.error('❌ Auto top-up cross-number any-provider lookup failed:', crossAnyError);
+              throw crossAnyError;
+            }
+            if (crossAnyPkgs && crossAnyPkgs.length > 0) {
+              customPkg = crossAnyPkgs[0];
+              matchNote = `Tier C cross-number cross-provider match (sender provider ${providerSearch}, package provider ${customPkg.provider_name || 'unknown'}, received on ${autoTopupRecord.phone_number})`;
+              console.log(`⚠️ Auto top-up cross-number cross-provider match: $${amount} matched ${customPkg.package_name} (${customPkg.provider_name || 'unknown provider'}) received on ${autoTopupRecord.phone_number}`);
+            }
           }
         }
       }
