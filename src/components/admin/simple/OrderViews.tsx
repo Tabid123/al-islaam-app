@@ -2,6 +2,7 @@ import { OrderButtons } from './shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { isNonFinancialOrder } from '@/lib/profit';
+import { isManuallyApproved } from '@/lib/orderApproval';
 import { startOfDay, endOfDay } from 'date-fns';
 import { toast } from 'sonner';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -22,7 +23,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
 }) => {
   const isExpanded = expandedId === item.id;
   const statusColor = item.delivery_status === 'delivered' ? 'bg-green-100 text-green-700' : item.delivery_status === 'failed' ? 'bg-red-100 text-red-700' : item.delivery_status === 'pending' ? 'bg-yellow-100 text-yellow-700' : item.status === 'cancelled' ? 'bg-gray-200 text-gray-600' : 'bg-gray-100 text-gray-600';
-  const approved = item.delivery_status === 'delivered' && isNonFinancialOrder(item);
+  const approved = isManuallyApproved(item);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
@@ -37,7 +38,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="font-bold text-sm">${Number(item.selling_price).toFixed(2)}</span>
-          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor}`}>{formatVerificationStatus(item.delivery_status || item.status)}</span>
+          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${approved ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300' : statusColor}`}>{approved ? 'Approved' : formatVerificationStatus(item.delivery_status || item.status)}</span>
           {item.payment_source && <span className={`text-[8px] px-1 py-0.5 rounded font-bold ${
             item.payment_source === 'ussd_online' ? 'bg-blue-100 text-blue-700' :
             item.payment_source === 'sms_offline' ? 'bg-orange-100 text-orange-700' :
@@ -60,7 +61,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
           retryResult={{ status: item.delivery_status, response: item.delivery_notes, at: item.delivered_at || item.updated_at }}
           rows={[
             { icon: Package, label: isSo ? 'Package' : 'Package', value: item.package_name, color: 'text-purple-500' },
-            ...(approved ? [{ icon: ShieldCheck, label: isSo ? 'Ansixinta' : 'Approval', value: isSo ? 'Approved · Xisaab kuma jiro' : 'Approved · Non-financial', color: 'text-purple-600' }] : []),
+            ...(approved ? [{ icon: ShieldCheck, label: isSo ? 'Ansixinta' : 'Approval', value: isNonFinancialOrder(item) ? (isSo ? 'Approved · Xisaab kuma jiro' : 'Approved · Non-financial') : 'Approved', color: 'text-purple-600' }] : []),
             { icon: Hash, label: 'Data', value: item.data_amount, color: 'text-cyan-500' },
             { icon: Phone, label: isSo ? 'Qaataha' : 'Receiver', value: `+252${formatPhone(item.receiver_phone)}`, color: 'text-green-500' },
             { icon: User, label: isSo ? 'Macmiilka' : 'Customer', value: `+252${formatPhone(item.customer_phone)}`, color: 'text-purple-500' },
