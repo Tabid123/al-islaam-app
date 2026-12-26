@@ -1,0 +1,21 @@
+package com.alislaam.delivery.service
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MaamuusFlowTest {
+    @Test
+    fun maamuusUsesLocalReceiverWithoutMenuSuffix() {
+        assertEquals("*212*612345678#", Ussd870Flow.triggerCode("+252612345678", "*212*"))
+        assertEquals("*212*612345678#", Ussd870Flow.triggerCode("0612345678", "*212*"))
+        assertEquals("*212*612345678#", Ussd870Flow.triggerCode("612345678", "*212*"))
+        assertEquals(listOf("Data iyo Kuhadal", "Internet iyo kuhadal"), Ussd870Flow.parseMenuPath("*212*612345678#|Data iyo Kuhadal,Internet iyo kuhadal"))
+    }
+
+    @Test
+    fun maamuusIsInteractive() {
+        assertTrue(Ussd870Flow.isFlow870("*212*612345678#|Data iyo Kuhadal,Internet iyo kuhadal"))
+        assertEquals("*212*", Ussd870Flow.dialPrefix("*212*612345678#|Data iyo Kuhadal,Internet iyo kuhadal"))
+    }
+}

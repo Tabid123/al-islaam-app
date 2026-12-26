@@ -202,7 +202,9 @@ object Ussd870Flow {
         // Somtel *101*: lambarka helaha lagama daro dial code-ka — waxaa la garaacayaa
         // *101# kadibna lambarka waxaa laga galiyaa tallaabo menu ah (dialog-ka).
         if (safePrefix == "*101*") return "*101#"
-        val cleaned = receiverPhone.filter { it.isDigit() || it == '+' }
+        // Maamuus requires the local nine-digit recipient, not the payment API's +252 form.
+        val cleaned = if (safePrefix == "*212*") normalizeLocalPhone(receiverPhone)
+            else receiverPhone.filter { it.isDigit() || it == '+' }
         return "$safePrefix$cleaned#"
     }
 
