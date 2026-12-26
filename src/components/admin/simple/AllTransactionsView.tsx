@@ -48,7 +48,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const summary = summarizeReceipts(rows);
   const counts = summary.counts;
   const statuses = Array.from(new Set(['matched','delivered','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
-  const matches = rows.filter(r => (statusFilter === 'all' || receiptStatus(r) === statusFilter) &&
+  const matches = rows.filter(r => (statusFilter === 'all' ? receiptStatus(r) !== 'duplicate' : receiptStatus(r) === statusFilter) &&
     (!searchQuery || [r.sender_phone,r.receiver_sim,r.paymentProvider,r.tx_id,r.order?.receiver_phone,r.order?.package_name,r.sms_body].some(s => s?.toLowerCase().includes(searchQuery.toLowerCase()))));
   const date = selectedDate || mogadishuDate();
   const navigateDate = (dir:number) => setSelectedDate(new Date(Date.parse(date+'T00:00:00Z')+dir*86400000).toISOString().slice(0,10));
@@ -109,7 +109,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               ] : []),
               {icon:Hash,label:'TX ID',value:r.tx_id||'—',color:'text-gray-500'},
               {icon:Code,label:'SMS',value:r.sms_body||'—',color:'text-cyan-500'}
-            ]} actions={r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <div className="flex flex-wrap gap-2 w-full">
+            ]} actions={s === 'duplicate' ? undefined : r.source_kind === 'receipt' && r.status === 'unmatched' && !r.order ? <div className="flex flex-wrap gap-2 w-full">
               <ActionBtn icon={RotateCcw} label={isSo?'Dib u Dir':'Resend'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'retry',nonce:Date.now()})} />
               <ActionBtn icon={CheckCircle} label={isSo?'Dhamee':'Complete'} variant="success" onClick={() => setUnmatchedAction({payment:r,kind:'approve',nonce:Date.now()})} />
               <ActionBtn icon={UserPlus} label={isSo?'Diiwaangeli':'Register'} variant="warning" onClick={() => setUnmatchedAction({payment:r,kind:'register',nonce:Date.now()})} />

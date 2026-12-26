@@ -69,6 +69,11 @@ async function sha256Hex(value: string): Promise<string> {
 function extractTransactionReference(smsBody: string): string | null {
   if (!smsBody) return null;
 
+  // eDahab uses a dotted Tix reference. Use the complete reference before
+  // the body hash so truncated and full copies share one transaction ID.
+  const edahab = smsBody.match(/\btix\s*:\s*(PP\d{6}\.\d{4}\.\d+)\b/i);
+  if (edahab) return `edahab-sms:${edahab[1].toUpperCase()}`;
+
   const patterns = [
     /(?:transaction|trans(?:action)?|trx|tx)\s*(?:id|ref|reference|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
     /(?:ref|reference|tixraac)\s*(?:id|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
@@ -676,6 +681,29 @@ serve(async (req) => {
     // ========================================
     // DUPLICATE CHECK 1: Check by tx_id  
     // ========================================
+    // Older eDahab receipts used a body hash. A replay after this rollout
+    // must still resolve to the already matched order, not trigger delivery.
+    if (extractedTxReference?.startsWith('edahab-sms:')) {
+      const reference = extractedTxReference.slice('edahab-sms:'.length);
+      const { data: legacyReceipts, error: legacyError } = await supabase
+        .from('payment_receipts')
+        .select('sms_body, matched_order_id')
+        .eq('sender_phone', normalizedSender)
+        .eq('amount', amount)
+        .eq('status', 'matched')
+        .not('matched_order_id', 'is', null)
+        .ilike('sms_body', `%${reference}%`);
+      if (legacyError) throw legacyError;
+      const legacy = legacyReceipts?.find((r: {sms_body: string; matched_order_id: string}) =>
+        extractTransactionReference(r.sms_body) === extractedTxReference);
+      if (legacy) {
+        return new Response(
+          JSON.stringify({ success: true, message: 'SMS already processed (provider reference)', duplicate: true, order_id: legacy.matched_order_id }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+        );
+      }
+    }
+
     if (effectiveTxId) {
       const { data: existingByTxId } = await supabase
         .from('payment_receipts')
