@@ -17,12 +17,15 @@ export function receiptRange(period: ReceiptPeriod, date?: string) {
   return { start: new Date(midnight - days * 86400000).toISOString(), end: new Date(midnight + 86400000).toISOString() };
 }
 
-// Receipt status takes precedence; delivery status is available only for matched payments.
+// A linked order's delivery result is the truth the admin sees in Orders:
+// a receipt left 'pending' by a crashed/duplicate invocation must not show
+// fake pending when its order already delivered (or failed/cancelled).
 export function receiptStatus(r: ReceiptRow): string {
   const status = (r.status || 'pending').toLowerCase();
-  if (status !== 'matched') return status;
   const delivery = (r.order?.delivery_status || '').toLowerCase();
   if (r.order?.status === 'cancelled') return 'cancelled';
+  if (r.order && ['delivered', 'failed', 'cancelled'].includes(delivery)) return delivery;
+  if (status !== 'matched') return status;
   return delivery || 'matched';
 }
 
