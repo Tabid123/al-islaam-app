@@ -123,6 +123,24 @@ class UssdAccessibilityService : AccessibilityService() {
             instance?.closeCurrentUssdSession()
         }
 
+        fun isConnected(): Boolean = instance != null
+
+        /**
+         * Start polling only for the freshly launched interactive session. Samsung may
+         * not emit a window-change event when the first USSD menu appears.
+         */
+        fun watchNewInteractiveSession() {
+            instance?.handler?.post {
+                val service = instance ?: return@post
+                if (Ussd870Flow.isActive(service)) {
+                    holdAwaitingSelection = false
+                    service.endHoldKeepAlive()
+                    service.stopFinalResultWatcher()
+                    service.kickFlowWatcher()
+                }
+            }
+        }
+
         // ===== SESSION HOLD / KEEP-ALIVE =====
         /** Qoraalka menu-ga xirmooyinka ee HADDA shaashadda ku jira (null = session xiran). */
         @Volatile
@@ -185,31 +203,36 @@ class UssdAccessibilityService : AccessibilityService() {
 
 
     /**
-     * Dialog-ga USSD ee furan xir: marka hore riix badhanka (OK/Cancel),
-     * haddii la waayo BACK isticmaal — dhowr jeer si session-ku u xirmo.
+     * Close an actual carrier input dialog once, using its explicit Cancel button.
+     * Never click an arbitrary button or issue Back in the launcher, and never
+     * schedule additional close attempts that can cancel a newly dialled USSD.
      */
     fun closeCurrentUssdSession() {
         holdAwaitingSelection = false
         handler.post {
-
-            var attempts = 0
-            val step = object : Runnable {
-                override fun run() {
-                    attempts++
-                    val clicked = try {
-                        val root = rootInActiveWindow
-                        root != null && findAndClickAnyButton(root)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "⚠️ closeUssdSession: ${e.message}")
-                        false
+            val root = rootInActiveWindow ?: return@post
+            try {
+                val pkg = root.packageName?.toString().orEmpty()
+                if (!USSD_PACKAGES.any { pkg.equals(it, ignoreCase = true) } &&
+                    !pkg.contains("stk", ignoreCase = true)) return@post
+                if (!Ussd870Flow.isUssdDialogText(extractDialogText(root))) return@post
+                for (label in listOf("Cancel", "Jooji")) {
+                    val nodes = root.findAccessibilityNodeInfosByText(label)
+                    try {
+                        if (nodes.any { node ->
+                            node.isVisibleToUser && node.isEnabled &&
+                                node.text?.toString()?.trim()?.equals(label, ignoreCase = true) == true &&
+                                clickNodeOrClickableAncestor(node, label)
+                        }) return@post
+                    } finally {
+                        nodes.forEach { it.recycle() }
                     }
-                    if (!clicked) {
-                        try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-                    }
-                    if (attempts < 3) handler.postDelayed(this, 400)
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not close old carrier dialog: ${e.message}")
+            } finally {
+                root.recycle()
             }
-            handler.post(step)
         }
     }
 
@@ -456,9 +479,18 @@ class UssdAccessibilityService : AccessibilityService() {
                     flowActionInFlight = true
                     flowActionStep = step.order
 
+                    val sessionPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val sessionStart = sessionPrefs.getLong(KEY_LAST_USSD_TIME, 0L)
+                    val sessionQueue = sessionPrefs.getString(KEY_ACTIVE_QUEUE_ID, null)
+                    fun sameInteractiveSession(): Boolean =
+                        Ussd870Flow.isActive(this) &&
+                            sessionPrefs.getLong(KEY_LAST_USSD_TIME, 0L) == sessionStart &&
+                            sessionPrefs.getString(KEY_ACTIVE_QUEUE_ID, null) == sessionQueue
+
                     val entered = enterPinInDialog(source, input)
                     if (entered) {
                         handler.postDelayed({
+                            if (!sameInteractiveSession()) return@postDelayed
                             val root = obtainBestUssdRoot(null) ?: run {
                                 clearFlowAction(step.order)
                                 return@postDelayed
@@ -507,6 +539,7 @@ class UssdAccessibilityService : AccessibilityService() {
                                 // The retry also gets a full second to settle. Never verify and
                                 // click in the same frame, which caused occasional empty Send taps.
                                 handler.postDelayed({
+                                    if (!sameInteractiveSession()) return@postDelayed
                                     val retryRoot = obtainBestUssdRoot(null) ?: run {
                                         clearFlowAction(step.order)
                                         return@postDelayed
