@@ -77,7 +77,16 @@ function harness(reply, options = {}) {
     './delivery.ts': helpers,
     './errors.ts': compile('supabase/functions/waafipay-purchase/errors.ts', {}),
     fetch: async (_url,init) => {
-      if(_url.endsWith('/somlink-status')) {readiness++;return Response.json({configured:options.somlinkReady!==false});}
+      if(_url.endsWith('/functions/v1/somlink-dispatch')) {
+        readiness++;
+        assert.equal(init.method,'POST');
+        assert.equal(init.headers.Authorization,'Bearer test');
+        assert.deepEqual(JSON.parse(init.body),{health:true});
+        assert.equal(init.redirect,'error');
+        if(options.somlinkHealthError) throw new Error('Somlink unavailable');
+        return Response.json({configured:options.somlinkReady!==false,login_ok:options.somlinkLoginOk!==false},
+          {status:options.somlinkHealthStatus || 200});
+      }
       calls++; charged=JSON.parse(init.body); if(reply instanceof Error)throw reply; return Response.json(typeof reply === 'function' ? await reply() : reply);},
   });
   return { backend, txs, orders, queue, get readiness(){return readiness;}, get calls(){return calls;}, get resolved(){return resolved;}, get finalized(){return finalized;}, get charged(){return charged;},
@@ -347,7 +356,7 @@ test('Somlink checkout uses the API queue without any USSD instruction',async()=
   assert.equal(h.calls,1);assert.equal(h.readiness,1);assert.equal(h.queue.length,1);
 });
 test('Somlink unavailable or missing bundle is rejected before charging',async()=>{
-  for(const opts of [{somlinkReady:false},{bundleId:0},{bundleId:-1}]) {
+  for(const opts of [{somlinkReady:false},{somlinkLoginOk:false},{somlinkHealthStatus:503},{somlinkHealthError:true},{bundleId:0},{bundleId:-1}]) {
     const h=harness(approved,{somlink:true,...opts});const r=await h.pay();
     assert.equal(r.status,409);assert.equal(r.body.safe_to_retry,true);
     assert.equal(h.calls,0);assert.equal(h.txs.length,0);assert.equal(h.queue.length,0);
