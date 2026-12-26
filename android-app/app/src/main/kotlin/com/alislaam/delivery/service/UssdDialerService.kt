@@ -1716,16 +1716,27 @@ class UssdDialerService : Service() {
             // Use order.provider if available, otherwise fallback to loop provider
             val orderProvider = order.provider.ifEmpty { provider }
 
+            val isMaamuus = Ussd870Flow.dialPrefix(order.ussdCode) == "*212*" &&
+                Ussd870Flow.isFlow870(order.ussdCode)
+            if (isMaamuus) {
+                val dial = Ussd870Flow.triggerCode(order.receiverPhone, "*212*")
+                require(Regex("\\*212\\*\\d{9}#").matches(dial)) {
+                    "Invalid Maamuus local recipient"
+                }
+                check(UssdAccessibilityService.isConnected()) {
+                    "Enable Al-islaam Delivery Accessibility before Maamuus delivery"
+                }
+            }
+
             // ===== ONE-SEND LOCK =====
             // Tell server we're about to dial USSD. After this point, server will NEVER
             // auto-retry this row on ambiguous responses (timeout, MMI, connection error).
-            // Failure here is non-fatal — server sweep also flags dispatched rows.
-            try {
-                apiClient.markDeliveryDispatched(order.id, deviceId)
-                android.util.Log.d("UssdDialer", "📤 Marked dispatched on server: ${order.id}")
-            } catch (e: Exception) {
-                android.util.Log.w("UssdDialer", "Dispatch mark failed (non-fatal): ${e.message}")
+            // Maamuus must have an acknowledged dispatch reservation before any dial.
+            val dispatchMarked = apiClient.markDeliveryDispatched(order.id, deviceId)
+            if (isMaamuus) {
+                check(dispatchMarked) { "Could not reserve Maamuus delivery; no USSD was dialed" }
             }
+            android.util.Log.d("UssdDialer", "Dispatch reservation: $dispatchMarked")
 
             // ===== NEW: Flow870 — auto-detect trigger *870*{receiver}#|menu,path =====
             // Haddii order-ka USSD code-kiisu uu ku bilaabmo "*870*", isticmaal flow-ka cusub.
@@ -1754,7 +1765,9 @@ class UssdDialerService : Service() {
                 
                 // Client-side keyword detection before reporting status
                 var responseText = providerResponse.lowercase()
-                val successKeywords = listOf(
+                val successKeywords = if (isMaamuus) listOf(
+                    "ugu shubtay", "ku guulaysatay", "ku guuleysatay", "ku guuleystay", "transaction id"
+                ) else listOf(
                     "ugu shubtay", "ku guulaysatay", "u wareejiso", "u dirto",
                     "haraagaagu waa", "transcation id", "transaction id", "jeeb",
                     "dhammays", "abaal", "e-voucher"
@@ -1788,7 +1801,7 @@ class UssdDialerService : Service() {
                     // Somtel confirmations require the exact carrier/device/SIM/order proof;
                     // the durable worker and server matcher handle this instead of the loose legacy inbox scan.
                     com.alislaam.delivery.worker.SomtelConfirmationWorker.scanRecentInbox(this)
-                } else if (responseText.isEmpty()) {
+                } else if (responseText.isEmpty() && !isMaamuus) {
                     val deductionSms = findRecentDeductionSms(order.receiverPhone, order.simSlot)
                     if (deductionSms != null) {
                         android.util.Log.d("UssdDialer", "✅ Found deduction SMS - reclassifying timeout as success: ${deductionSms.take(100)}")
@@ -1816,7 +1829,7 @@ class UssdDialerService : Service() {
 
                 
                 when {
-                    hasSuccess -> {
+                    hasSuccess && (!isMaamuus || !hasFailure) -> {
                         detectedStatus = "completed"
                         detectedError = null
                         android.util.Log.d("UssdDialer", "✅ Success keywords detected in response")
@@ -1825,6 +1838,10 @@ class UssdDialerService : Service() {
                         detectedStatus = "failed"
                         detectedError = "Provider error detected: ${responseText.take(100)}"
                         android.util.Log.d("UssdDialer", "❌ Failure keywords detected - server will auto-retry")
+                    }
+                    responseText.isEmpty() && isMaamuus -> {
+                        detectedStatus = "timeout"
+                        detectedError = "Maamuus: no confirmed carrier response; verify delivery before retrying"
                     }
                     responseText.isEmpty() && isFlow870 && !Ussd870Flow.wasRecentlyFinished(this) -> {
                         // The interactive menu has not reached its final carrier response yet.
@@ -1848,6 +1865,10 @@ class UssdDialerService : Service() {
                         detectedStatus = "timeout"
                         detectedError = "System dialog captured instead of carrier response"
                         android.util.Log.w("UssdDialer", "⚠️ System noise captured - not a carrier response")
+                    }
+                    isMaamuus -> {
+                        detectedStatus = "timeout"
+                        detectedError = "Maamuus: unrecognized carrier response; verify delivery before retrying"
                     }
                     else -> {
                         detectedStatus = "completed"
@@ -1907,7 +1928,11 @@ class UssdDialerService : Service() {
 
             // Do not tear down an unfinished interactive flow. Accessibility still needs the
             // active menu path to submit a late-rendering package/PIN dialog and capture result.
-            if (Ussd870Flow.wasRecentlyFinished(this)) {
+            if (Ussd870Flow.isFlow870(order.ussdCode) && Ussd870Flow.dialPrefix(order.ussdCode) == "*212*") {
+                Ussd870Flow.deactivate(this)
+                getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(UssdAccessibilityService.KEY_EXPECTING_USSD, false).apply()
+            } else if (Ussd870Flow.wasRecentlyFinished(this)) {
                 Ussd870Flow.deactivate(this)
             }
         }
@@ -2184,7 +2209,13 @@ class UssdDialerService : Service() {
             }
 
             // Find SIM for provider with fallback to database slot
-            val subscriptionId = findSubscriptionIdByCarrierName(provider, simSlot)
+            val isMaamuusSession = Ussd870Flow.isActive(this) && Ussd870Flow.currentPrefix(this) == "*212*"
+            val subscriptionId = if (isMaamuusSession && simSlot != null && simSlot in 1..2) {
+                (getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager)
+                    .activeSubscriptionInfoList?.firstOrNull { it.simSlotIndex == simSlot - 1 }?.subscriptionId
+            } else {
+                findSubscriptionIdByCarrierName(provider, simSlot)
+            }
             if (subscriptionId == null) {
                 android.util.Log.e("UssdDialer", "❌ No SIM found for: $provider (even with fallback slot $simSlot)")
                 return false
@@ -2209,6 +2240,13 @@ class UssdDialerService : Service() {
                 android.util.Log.d("UssdDialer", "🆕 [Flow870] Skipping silent USSD; using interactive dialog fallback")
             }
             
+            // Maamuus needs the visible carrier menu even when the app is backgrounded.
+            // Telecom routes the call directly through the selected phone account, instead
+            // of relying on Android permitting a background ACTION_CALL activity launch.
+            if (isMaamuusSession) {
+                return dialMaamuusViaTelecom(finalUssd, subscriptionId)
+            }
+
             // FALLBACK: Use Intent.ACTION_CALL (shows dialer)
             return dialUssdViaIntent(finalUssd, subscriptionId, provider)
             
@@ -2301,6 +2339,57 @@ class UssdDialerService : Service() {
             .apply()
     }
     
+    /**
+     * Maamuus: request exactly one USSD session via Android Telecom. No delayed Back
+     * gesture or blind re-dial is allowed after requesting this session.
+     */
+    private suspend fun dialMaamuusViaTelecom(code: String, subscriptionId: Int): Boolean {
+        if (!Regex("\\*212\\*\\d{9}#").matches(code) || !UssdAccessibilityService.isConnected()) return false
+        val subscriptions = (getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager)
+            .activeSubscriptionInfoList.orEmpty()
+        val slot = subscriptions.firstOrNull { it.subscriptionId == subscriptionId }?.simSlotIndex ?: return false
+        val account = resolvePhoneAccountHandle(subscriptionId, slot, allowIndexFallback = false) ?: return false
+        val telecom = getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+        val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
+
+        // No closeUssdSession() here: its former delayed Back loop could dismiss the
+        // new carrier menu. The accessibility service drives only real USSD dialogs.
+        prefs.edit()
+            .putBoolean(UssdAccessibilityService.KEY_EXPECTING_USSD, true)
+            .putLong(UssdAccessibilityService.KEY_LAST_USSD_TIME, System.currentTimeMillis())
+            .remove(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE)
+            .apply()
+        withContext(Dispatchers.Main.immediate) {
+            val extras = android.os.Bundle().apply {
+                putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
+            }
+            telecom.placeCall(Uri.fromParts("tel", code, null), extras)
+        }
+        UssdAccessibilityService.watchNewInteractiveSession()
+        android.util.Log.d("UssdDialer", "Maamuus Telecom call requested on SIM slot $slot")
+
+        // Allow the first menu to appear. If the platform/radio gives no dialog at
+        // all, release the queue promptly instead of holding it for several minutes.
+        var elapsed = 0
+        var sawDialog = false
+        while (elapsed < 150000) {
+            delay(500)
+            elapsed += 500
+            if (Ussd870Flow.wasRecentlyFinished(this)) {
+                delay(8000)
+                return true  // result still verified by processOrder
+            }
+            if (!prefs.getString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE, null).isNullOrBlank()) {
+                sawDialog = true
+            }
+            if (!sawDialog && elapsed >= 30000) {
+                android.util.Log.w("UssdDialer", "Maamuus: no carrier dialog after 30s")
+                return true  // ambiguous dial, report timeout; do not send a second call
+            }
+        }
+        return true  // no confirmed final result => timeout in processOrder
+    }
+
     /**
      * Fallback USSD dialing using Intent.ACTION_CALL
      * Shows dialer UI - used when silent mode fails
@@ -2487,7 +2576,7 @@ class UssdDialerService : Service() {
      * index-ka liiska (accounts[simSlot]) — taas oo SIM khaldan dooran karta oo keenta
      * "Connection problem or invalid MMI code".
      */
-    private fun resolvePhoneAccountHandle(subscriptionId: Int, simSlot: Int): android.telecom.PhoneAccountHandle? {
+    private fun resolvePhoneAccountHandle(subscriptionId: Int, simSlot: Int, allowIndexFallback: Boolean = true): android.telecom.PhoneAccountHandle? {
         try {
             val telecomManager = getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
             val accounts = telecomManager.callCapablePhoneAccounts
@@ -2516,7 +2605,10 @@ class UssdDialerService : Service() {
                 }
             }
 
-            if (simSlot >= 0 && simSlot < accounts.size) {
+            if (!allowIndexFallback && accounts.size == 1 && subscriptionManager.activeSubscriptionInfoList?.size == 1) {
+                return accounts.first()
+            }
+            if (allowIndexFallback && simSlot >= 0 && simSlot < accounts.size) {
                 android.util.Log.w("UssdDialer", "⚠️ Falling back to account index $simSlot")
                 return accounts[simSlot]
             }
