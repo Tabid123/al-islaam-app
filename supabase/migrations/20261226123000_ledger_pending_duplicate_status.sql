@@ -31,25 +31,25 @@ WITH api AS (
           WHEN r.status='pending' AND mo.delivery_status='delivered' THEN 'matched'
           WHEN twin.order_id IS NOT NULL THEN 'duplicate'
           ELSE r.status
-        END,
+        END AS status,
         r.amount,r.sender_phone,r.receiver_sim,r.created_at,r.sms_body,r.admin_notes,r.matching_strategy,
         coalesce(r.matched_order_id,twin.order_id) order_id,
         NULL::text payment_provider
  FROM public.payment_receipts r
  LEFT JOIN public.orders mo ON mo.id=r.matched_order_id
  LEFT JOIN LATERAL (
-   SELECT o.id order_id
-   FROM public.orders o
-   LEFT JOIN public.payment_receipts mr
-     ON mr.matched_order_id=o.id AND mr.status='matched'
+   -- Twin receipt on another SIM: tx_id differs per SIM SMS, so match on
+   -- sender_phone + amount within 5 minutes, different receiver_sim.
+   SELECT mr.matched_order_id order_id
+   FROM public.payment_receipts mr
+   LEFT JOIN public.orders o ON o.id=mr.matched_order_id
    WHERE r.status='pending' AND r.matched_order_id IS NULL
-     AND r.created_at < now()-interval '15 minutes'
-     AND o.delivery_status='delivered'
-     AND coalesce(o.sender_phone,o.customer_phone)=r.sender_phone
-     AND o.selling_price=r.amount
-     AND abs(extract(epoch FROM (o.created_at-r.created_at)))<=300
-     AND coalesce(mr.receiver_sim,o.payment_number) IS DISTINCT FROM r.receiver_sim
-   ORDER BY abs(extract(epoch FROM (o.created_at-r.created_at)))
+     AND mr.id<>r.id AND mr.status='matched'
+     AND mr.sender_phone=r.sender_phone AND mr.amount=r.amount
+     AND mr.receiver_sim IS DISTINCT FROM r.receiver_sim
+     AND abs(extract(epoch FROM (mr.created_at-r.created_at)))<=300
+     AND (mr.matched_order_id IS NULL OR o.delivery_status='delivered')
+   ORDER BY abs(extract(epoch FROM (mr.created_at-r.created_at)))
    LIMIT 1
  ) twin ON true
  UNION ALL

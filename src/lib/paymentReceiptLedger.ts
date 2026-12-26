@@ -22,6 +22,7 @@ export function receiptRange(period: ReceiptPeriod, date?: string) {
 // fake pending when its order already delivered (or failed/cancelled).
 export function receiptStatus(r: ReceiptRow): string {
   const status = (r.status || 'pending').toLowerCase();
+  if (status === 'duplicate') return 'duplicate';
   const delivery = (r.order?.delivery_status || '').toLowerCase();
   if (r.order?.status === 'cancelled') return 'cancelled';
   if (r.order && ['delivered', 'failed', 'cancelled'].includes(delivery)) return delivery;
@@ -29,12 +30,30 @@ export function receiptStatus(r: ReceiptRow): string {
   return delivery || 'matched';
 }
 
+// Pending receipt whose payment SMS also landed on another SIM and
+// matched/delivered there (same sender + amount, 5 min, other receiver):
+// a duplicate twin, never counted. tx_id differs per SIM, so ignore it.
+export function duplicateTwinIds(rows: ReceiptRow[]): Set<string> {
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if ((r.status || '').toLowerCase() !== 'pending' || r.order) continue;
+    const t = Date.parse(r.created_at || '');
+    const twin = rows.some(m => m.id !== r.id && receiptStatus(m) === 'delivered'
+      && m.sender_phone === r.sender_phone && Number(m.amount) === Number(r.amount)
+      && (m.receiver_sim || '') !== (r.receiver_sim || '')
+      && Math.abs(Date.parse(m.created_at || '') - t) <= 300000);
+    if (twin) ids.add(r.ledger_id);
+  }
+  return ids;
+}
+
 export function summarizeReceipts(rows: ReceiptRow[]) {
+  const twins = duplicateTwinIds(rows);
   const counted = new Set<string>();
   const counts: Record<string, number> = {};
   let total = 0, amount = 0, failed = 0, pending = 0;
   for (const r of rows) {
-    const status = receiptStatus(r);
+    const status = twins.has(r.ledger_id) ? 'duplicate' : receiptStatus(r);
     counts[status] = (counts[status] || 0) + 1;
     if (status === 'duplicate') continue;
     const key = r.tx_id?.trim() ? 'tx:' + r.tx_id.trim() : 'receipt:' + r.id;

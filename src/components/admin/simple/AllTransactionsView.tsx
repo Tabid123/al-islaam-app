@@ -5,7 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { ArrowLeft, RotateCcw, UserPlus } from 'lucide-react';
 import UnmatchedPayments, { type UnmatchedAction } from '../UnmatchedPayments';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
-import { loadReceiptLedger, mogadishuDate, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
+import { loadReceiptLedger, mogadishuDate, duplicateTwinIds, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
 import { OrderButtons, useOrderActions, ActionBtn, StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
 
 const statusColor = (s: string) => s === 'delivered' || s === 'matched' ? 'bg-green-100 text-green-700' :
@@ -48,7 +48,9 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const summary = summarizeReceipts(rows);
   const counts = summary.counts;
   const statuses = Array.from(new Set(['matched','delivered','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
-  const matches = rows.filter(r => (statusFilter === 'all' || receiptStatus(r) === statusFilter) &&
+  const twins = duplicateTwinIds(rows);
+  const rowStatus = (r: typeof rows[number]) => twins.has(r.ledger_id) ? 'duplicate' : receiptStatus(r);
+  const matches = rows.filter(r => (statusFilter === 'all' ? rowStatus(r) !== 'duplicate' : rowStatus(r) === statusFilter) &&
     (!searchQuery || [r.sender_phone,r.receiver_sim,r.paymentProvider,r.tx_id,r.order?.receiver_phone,r.order?.package_name,r.sms_body].some(s => s?.toLowerCase().includes(searchQuery.toLowerCase()))));
   const date = selectedDate || mogadishuDate();
   const navigateDate = (dir:number) => setSelectedDate(new Date(Date.parse(date+'T00:00:00Z')+dir*86400000).toISOString().slice(0,10));
@@ -77,7 +79,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
       <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={isSo?'Raadi...':'Search...'} />
       {loading ? <LazyFallback /> : matches.length===0 ? <EmptyState message={isSo?'Wax transaction ah lama helin':'No transactions found'} /> : (
         <div className="space-y-2">{matches.map((r,idx)=>{
-          const s=receiptStatus(r), expanded=expandedId===r.ledger_id;
+          const s=rowStatus(r), expanded=expandedId===r.ledger_id;
           return <div key={r.ledger_id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
             <button onClick={()=>setExpandedId(expanded?null:r.ledger_id)} className="w-full px-3 py-2.5 flex items-center justify-between text-left active:bg-purple-50/50 dark:active:bg-purple-950/20">
               <div className="flex items-center gap-2 min-w-0 flex-1">
