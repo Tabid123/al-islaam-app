@@ -32,5 +32,5 @@ jobs:
         working-directory: android-app
 
       - name: Compile debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug testDebugUnitTest --tests 'com.alislaam.delivery.service.MaamuusFlowTest' --stacktrace
         working-directory: android-app
