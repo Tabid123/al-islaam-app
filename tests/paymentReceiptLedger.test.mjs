@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
+import { isManuallyApproved, formatApprovalTime } from '../src/lib/orderApproval.ts';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const edge = read('supabase/functions/process-payment-receipt/index.ts');
@@ -41,4 +42,35 @@ test('stale linked pending uses the order status, while genuine unlinked pending
   assert.equal(receiptStatus(row('receipt-4', 'pending', delivered)), 'delivered');
   assert.equal(receiptStatus(row('receipt-5', 'pending')), 'pending');
   assert.equal(receiptStatus(row('receipt-6', 'pending', {...delivered, delivery_status: 'failed'})), 'failed');
+});
+
+
+test('manual approval is shown distinctly from automatic delivery without changing the ledger', () => {
+  const approved = { ...delivered, manual_action_type: 'approved', manual_action_at: '2026-12-25T19:52:08Z', manual_action_email: 'admin@example.invalid', manual_action_note: 'Verified manually' };
+  assert.equal(isManuallyApproved(approved), true);
+  assert.equal(isManuallyApproved(delivered), false);
+  assert.equal(isManuallyApproved({...approved, delivery_status: 'failed'}), false);
+  assert.equal(isManuallyApproved({...approved, delivery_status: 'processing'}), false);
+  assert.equal(isManuallyApproved({...approved, status: 'cancelled'}), false);
+  assert.equal(isManuallyApproved({...delivered, is_financial: false}), false);
+  assert.equal(isManuallyApproved({...delivered, accounting_excluded: true}), true);
+  assert.equal(isManuallyApproved({...delivered, payment_source: 'offline_unmatched_approved_excluded'}), true);
+  assert.equal(isManuallyApproved(null), false);
+  const rows = [row('receipt-1', 'matched', approved), row('receipt-2', 'matched', delivered), row('receipt-3', 'duplicate', approved)];
+  const summary = summarizeReceipts(rows);
+  assert.equal(summary.counts.delivered, 2);
+  assert.equal(summary.counts.duplicate, 1);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.pending, 0);
+  assert.equal(summary.amount, 0.2);
+  assert.equal(rows.filter(r => receiptStatus(r) === 'delivered' && isManuallyApproved(r.order)).length, 1);
+});
+
+test('approval time uses Mogadishu time and does not invent missing audit details', () => {
+  const formatted = formatApprovalTime('2026-12-25T19:52:08Z');
+  assert.match(formatted, /25 Dec 2026/);
+  assert.match(formatted, /10:52:08/);
+  assert.match(formatted, /pm/i);
+  assert.equal(formatApprovalTime(null), '—');
+  assert.equal(formatApprovalTime('invalid'), '—');
 });

@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { useServerFn } from '@tanstack/react-start';
 import { sendViaSomlink } from '@/lib/somlink.functions';
 import { calculateAlIslaamProfit, hasUssdFlowDelivery, isUssdFlowCode, isNonFinancialOrder } from '@/lib/profit';
+import { isManuallyApproved, formatApprovalTime } from '@/lib/orderApproval';
 import type { DateRange } from 'react-day-picker';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -46,6 +47,10 @@ interface OrderDetail {
   status: string;
   delivery_status: string;
   delivery_notes: string | null;
+  manual_action_type?: string | null;
+  manual_action_at?: string | null;
+  manual_action_email?: string | null;
+  manual_action_note?: string | null;
   created_at: string;
   delivered_at: string | null;
   provider_id: string;
@@ -67,12 +72,12 @@ const DetailRow = ({ label, value, bold }: { label: string; value: string; bold?
   </div>
 );
 
-const StatusBadge = ({ status }: { status: string }) => {
-  const colors = status === 'delivered' ? 'bg-green-500 text-white' :
+const StatusBadge = ({ status, approved = false }: { status: string; approved?: boolean }) => {
+  const colors = approved ? 'bg-purple-600 text-white' : status === 'delivered' ? 'bg-green-500 text-white' :
     status === 'failed' || status === 'timeout' ? 'bg-red-500 text-white' :
     status === 'pending' ? 'bg-yellow-400 text-yellow-900' :
     status === 'processing' ? 'bg-blue-500 text-white' : 'bg-gray-400 text-white';
-  const label = status === 'delivered' ? 'Successfully' : status === 'failed' ? 'Failed' :
+  const label = approved ? 'Approved' : status === 'delivered' ? 'Successfully' : status === 'failed' ? 'Failed' :
     status === 'timeout' ? 'Timeout' : status === 'pending' ? 'Pending' :
     status === 'processing' ? 'Processing' : formatVerificationStatus(status);
   return <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${colors}`}>{label}</span>;
@@ -201,12 +206,6 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     o.customer_phone?.includes(search) ||
     o.package_name?.toLowerCase().includes(search.toLowerCase())
   );
-
-  const markDelivered = async (id: string) => {
-    await supabase.from('orders').update({ delivery_status: 'delivered', delivered_at: new Date().toISOString(), delivery_notes: 'Manually verified - Abdiqafar' }).eq('id', id);
-    toast.success(isSo ? 'Waa la dhameeyay' : 'Marked as delivered');
-    loadOrders();
-  };
 
   const getRetryInstruction = async (providerId: string, categoryId?: string | null, packageId?: string | null) => {
     const pickOne = async (query: any) => {
@@ -499,6 +498,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
               Boolean(order.is_flow),
             );
             const displayStatus = order.delivery_status || order.status;
+            const approved = isManuallyApproved(order);
             const isExpanded = expandedId === order.id;
 
             return (
@@ -520,7 +520,10 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                   </div>
                   <span className="text-[11px] text-center font-medium text-gray-800 dark:text-white">{formatPhone(order.receiver_phone)}</span>
                   <div className="flex items-center justify-end gap-1">
-                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">${Number(order.selling_price).toFixed(2)}</span>
+                    <div className="flex min-w-0 flex-col items-end gap-0.5">
+                      <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">${Number(order.selling_price).toFixed(2)}</span>
+                      {approved && <span className="text-[9px] font-bold text-purple-700 dark:text-purple-300">Approved</span>}
+                    </div>
                     <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                   </div>
                 </button>
@@ -538,14 +541,21 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                       {order.sim_number && <DetailRow label="SimNO" value={order.sim_number} />}
                       <div className="flex items-start justify-between py-2 border-b border-gray-100 dark:border-gray-700">
                         <span className="text-[11px] font-bold text-gray-600 dark:text-gray-400">Status</span>
-                        <StatusBadge status={displayStatus} />
+                        <StatusBadge status={displayStatus} approved={approved} />
                       </div>
                       <DetailRow label="Process Time" value={order.delivered_at ? `${formatTime(order.delivered_at)} ${formatDate(order.delivered_at)}` : '—'} />
+                      {approved && (
+                        <div className="my-2 px-2.5 rounded-lg border border-purple-200 bg-purple-50 dark:bg-purple-950/30 dark:border-purple-800">
+                          <DetailRow label={isSo ? 'Waqtiga ansixinta' : 'Approved at'} value={formatApprovalTime(order.manual_action_at)} />
+                          <DetailRow label={isSo ? 'Qofka ansixiyey' : 'Approved by'} value={order.manual_action_email || '—'} />
+                          <DetailRow label={isSo ? 'Sababta ansixinta' : 'Approval reason'} value={order.manual_action_note || '—'} />
+                        </div>
+                      )}
 
                       {order.deliveries.length > 0 && (
                         <div className="py-2 border-b border-gray-100 dark:border-gray-700">
                           <span className="text-[11px] font-bold text-gray-600 dark:text-gray-400">
-                            📩 SMS ({order.deliveries.length})
+                            📩 SMS ({order.deliveries.length}){approved ? (isSo ? ' · Isku dayadii hore' : ' · Delivery attempts') : ''}
                           </span>
                           <div className="space-y-1.5 mt-1">
                             {order.deliveries.map((dq) => (
@@ -573,7 +583,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                         </div>
                       )}
 
-                      {order.delivery_notes && <DetailRow label={isSo ? 'Sababta' : 'Notes'} value={order.delivery_notes} />}
+                      {order.delivery_notes && <DetailRow label={approved ? (isSo ? 'Ciladdii hore' : 'Original delivery note') : (isSo ? 'Sababta' : 'Notes')} value={order.delivery_notes} />}
                       <OrderRetryAudit orderId={order.id} isSo={isSo} result={(() => {
                         const latest = [...order.deliveries].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
                         return latest ? {
@@ -723,7 +733,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                     return;
                   }
                   retryOrder(order.id, retryPhone, retryPackageId);
-                } else markDelivered(order.id);
+                } else actions.markDelivered(order.id);
               }}
             >
               {isSo ? 'Haa, xaqiiji' : 'Yes, confirm'}

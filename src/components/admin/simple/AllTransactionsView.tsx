@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { ArrowLeft, RotateCcw, UserPlus } from 'lucide-react';
 import UnmatchedPayments, { type UnmatchedAction } from '../UnmatchedPayments';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { isManuallyApproved, formatApprovalTime } from '@/lib/orderApproval';
 import { loadReceiptLedger, mogadishuDate, receiptStatus, summarizeReceipts, type ReceiptPeriod, type ReceiptRow } from '@/lib/paymentReceiptLedger';
 import { OrderButtons, useOrderActions, ActionBtn, StatCardsRow, FilterRow, SearchInput, InvoiceAccordionContent, LazyFallback, EmptyState, formatPhone, formatVerificationStatus, Package, DollarSign, CheckCircle, XCircle, Clock, Calendar, Phone, Hash, Code, CreditCard, ChevronDown } from './shared';
 
@@ -47,8 +48,9 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
   const actions = useOrderActions(() => { void loadRef.current(); }, isSo);
   const summary = summarizeReceipts(rows);
   const counts = summary.counts;
-  const statuses = Array.from(new Set(['matched','delivered','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
-  const matches = rows.filter(r => (statusFilter === 'all' ? receiptStatus(r) !== 'duplicate' : receiptStatus(r) === statusFilter) &&
+  const approvalCount = rows.filter(r => receiptStatus(r) === 'delivered' && isManuallyApproved(r.order)).length;
+  const statuses = Array.from(new Set(['matched','delivered','approved','failed','unmatched','blocked','pending','duplicate','cancelled', ...Object.keys(counts)]));
+  const matches = rows.filter(r => (statusFilter === 'all' ? receiptStatus(r) !== 'duplicate' : statusFilter === 'approved' ? receiptStatus(r) === 'delivered' && isManuallyApproved(r.order) : receiptStatus(r) === statusFilter) &&
     (!searchQuery || [r.sender_phone,r.receiver_sim,r.paymentProvider,r.tx_id,r.order?.receiver_phone,r.order?.package_name,r.sms_body].some(s => s?.toLowerCase().includes(searchQuery.toLowerCase()))));
   const date = selectedDate || mogadishuDate();
   const navigateDate = (dir:number) => setSelectedDate(new Date(Date.parse(date+'T00:00:00Z')+dir*86400000).toISOString().slice(0,10));
@@ -73,11 +75,12 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
         {label:isSo?'Guuldaraystay':'Failed',value:summary.failed,icon:XCircle,color:'bg-red-500'},
         {label:isSo?'Lacag soo gashay':'Received',value:`${summary.amount.toFixed(2)}`,icon:DollarSign,color:'bg-emerald-500'}
       ]} />
-      <FilterRow filters={[{key:'all',label:isSo?'Dhammaan':'All',count:summary.total},...statuses.map(s=>({key:s,label:formatVerificationStatus(s),count:counts[s]||0}))]} activeKey={statusFilter} onSelect={setStatusFilter} />
+      <FilterRow filters={[{key:'all',label:isSo?'Dhammaan':'All',count:summary.total},...statuses.map(s=>({key:s,label:s === 'approved' ? 'Approved' : formatVerificationStatus(s),count:s === 'approved' ? approvalCount : counts[s]||0}))]} activeKey={statusFilter} onSelect={setStatusFilter} />
       <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={isSo?'Raadi...':'Search...'} />
       {loading ? <LazyFallback /> : matches.length===0 ? <EmptyState message={isSo?'Wax transaction ah lama helin':'No transactions found'} /> : (
         <div className="space-y-2">{matches.map((r,idx)=>{
           const s=receiptStatus(r), expanded=expandedId===r.ledger_id;
+          const approved = s === 'delivered' && isManuallyApproved(r.order);
           return <div key={r.ledger_id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-purple-100/50 dark:border-purple-900/20 overflow-hidden">
             <button onClick={()=>setExpandedId(expanded?null:r.ledger_id)} className="w-full px-3 py-2.5 flex items-center justify-between text-left active:bg-purple-50/50 dark:active:bg-purple-950/20">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -89,7 +92,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="font-bold text-sm">${Number(r.amount).toFixed(2)}</span>
-                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor(s)}`}>{formatVerificationStatus(s)}</span>
+                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${approved ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300' : statusColor(s)}`}>{approved ? 'Approved' : formatVerificationStatus(s)}</span>
                 <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${expanded?'rotate-180':''}`} />
               </div>
             </button>
@@ -100,10 +103,10 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
               {icon:CreditCard,label:'SIM',value:r.receiver_sim||'—',color:'text-indigo-500'},
               {icon:CreditCard,label:isSo?'Shirkadda lacagta':'Payment provider',value:r.paymentProvider||'—',color:'text-indigo-500'},
               {icon:CheckCircle,label:'Payment',value:r.status||'pending',color:'text-purple-500'},
-              ...(r.order?.accounting_excluded?[{icon:CheckCircle,label:'Approved',value:isSo?'Xisaabta laguma darin':'Excluded from accounting',color:'text-green-500'}]:[]),
-              ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:r.order.delivery_status||'—',color:'text-green-500'}]:[]),
-              ...(r.order?.manual_action_type === 'approved' ? [
-                {icon:Clock,label:isSo?'Waqtiga ansixinta':'Approved at',value:r.order.manual_action_at ? receiptDate(r.order.manual_action_at)+' '+new Date(r.order.manual_action_at).toLocaleTimeString('en-US',{timeZone:'Africa/Mogadishu',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}) : '—',color:'text-green-500'},
+              ...(r.order?.accounting_excluded?[{icon:CheckCircle,label:isSo?'Xisaab':'Accounting',value:isSo?'Xisaabta laguma darin':'Excluded from accounting',color:'text-green-500'}]:[]),
+              ...(r.order?[{icon:Package,label:'Package',value:r.order.package_name||'—',color:'text-purple-500'},{icon:Phone,label:isSo?'Qaataha':'Receiver',value:r.order.receiver_phone||'—',color:'text-green-500'},{icon:CreditCard,label:isSo?'Shirkadda':'Provider',value:r.order.provider?.provider_name||'—',color:'text-indigo-500'},{icon:CheckCircle,label:'Delivery',value:approved ? 'Approved' : r.order.delivery_status||'—',color:'text-green-500'}]:[]),
+              ...(approved && r.order ? [
+                {icon:Clock,label:isSo?'Waqtiga ansixinta':'Approved at',value:formatApprovalTime(r.order.manual_action_at),color:'text-green-500'},
                 {icon:Phone,label:isSo?'Qofka ansixiyey':'Approved by',value:r.order.manual_action_email||'—',color:'text-purple-500'},
                 {icon:Code,label:isSo?'Sababta ansixinta':'Approval reason',value:r.order.manual_action_note||'—',color:'text-amber-600'}
               ] : []),
