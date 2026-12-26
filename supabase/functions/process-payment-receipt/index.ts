@@ -619,6 +619,9 @@ async function determineRoute(supabase: any, resolvedSimNumber: string): Promise
 }
 
 serve(async (req) => {
+  let receiptIdForError: string | null = null;
+  let supabaseForError: any = null;
+  let effectiveTxIdForError: string | null = null;
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -628,6 +631,7 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
+    supabaseForError = supabase;
 
     const { sender_phone, receiver_sim, amount, sms_body, tx_id, sms_timestamp }: SMSData = await req.json();
 
@@ -655,6 +659,7 @@ serve(async (req) => {
     const stableTxId = await buildStableReceiptTxId(normalizedSender, amount, sms_body);
     // Priority: provider reference > stable content hash > client-sent tx_id
     const effectiveTxId = extractedTxReference || stableTxId || incomingTxId;
+    effectiveTxIdForError = effectiveTxId;
 
     // ========================================
     // RESOLVE RECEIVER SIM TO ACTUAL NUMBER
@@ -721,6 +726,7 @@ serve(async (req) => {
       throw receiptError;
     }
 
+    receiptIdForError = receipt.id;
     console.log('💾 Receipt saved:', receipt.id);
 
     // ========================================
@@ -1771,6 +1777,22 @@ serve(async (req) => {
 
   } catch (error: any) {
     console.error('❌ Error processing payment:', error);
+    // Never leave the receipt 'pending' forever (All Transactions showed
+    // fake pending beside a delivered order). Link it to its order when
+    // one was created, otherwise surface it as unmatched for the admin.
+    if (receiptIdForError && supabaseForError) {
+      try {
+        const existingOrder = effectiveTxIdForError
+          ? await resolveExistingOrderByTxId(supabaseForError, effectiveTxIdForError)
+          : null;
+        await supabaseForError.from('payment_receipts').update(existingOrder
+          ? { status: 'matched', matched_order_id: existingOrder.id, matching_strategy: 'error_recovered_order', processed_at: new Date().toISOString(), admin_notes: `Recovered after error: ${error.message}` }
+          : { status: 'unmatched', admin_notes: `Processing error: ${error.message}` }
+        ).eq('id', receiptIdForError).eq('status', 'pending');
+      } catch (recoveryErr) {
+        console.error('❌ Receipt error-recovery failed:', recoveryErr);
+      }
+    }
     return new Response(
       JSON.stringify({ success: false, error: error.message }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }

@@ -73,7 +73,7 @@ export function AllTransactionsView({isSo}: {isSo: boolean}) {
         {label:isSo?'Guuldaraystay':'Failed',value:summary.failed,icon:XCircle,color:'bg-red-500'},
         {label:isSo?'Lacag soo gashay':'Received',value:`${summary.amount.toFixed(2)}`,icon:DollarSign,color:'bg-emerald-500'}
       ]} />
-      <FilterRow filters={[{key:'all',label:isSo?'Dhammaan':'All',count:rows.length},...statuses.map(s=>({key:s,label:formatVerificationStatus(s),count:counts[s]||0}))]} activeKey={statusFilter} onSelect={setStatusFilter} />
+      <FilterRow filters={[{key:'all',label:isSo?'Dhammaan':'All',count:summary.total},...statuses.map(s=>({key:s,label:formatVerificationStatus(s),count:counts[s]||0}))]} activeKey={statusFilter} onSelect={setStatusFilter} />
       <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={isSo?'Raadi...':'Search...'} />
       {loading ? <LazyFallback /> : matches.length===0 ? <EmptyState message={isSo?'Wax transaction ah lama helin':'No transactions found'} /> : (
         <div className="space-y-2">{matches.map((r,idx)=>{
