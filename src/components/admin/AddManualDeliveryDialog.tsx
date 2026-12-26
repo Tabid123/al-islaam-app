@@ -28,6 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { CalendarIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { buildPreparedMaamuusDelivery } from '@/lib/preparedMaamuus';
 
 // --- Helper Functions ---
 
@@ -73,6 +74,10 @@ interface DataPackage {
   selling_price: number;
   cost_price: number;
   ussd_code: string | null;
+  is_discovery_root: boolean;
+  menu1: string | null;
+  menu2: string | null;
+  sim_password: string | null;
   category_id: string | null;
 }
 
@@ -166,7 +171,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
       setLoadingPackages(true);
       const { data } = await supabase
         .from('data_packages_config')
-        .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id')
+        .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id, is_discovery_root, menu1, menu2, sim_password')
         .eq('provider_id', selectedProviderId)
         .eq('is_active', true)
         .order('selling_price');
@@ -196,7 +201,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
           rules.map(async (rule) => {
             const { data: targetPkg } = await supabase
               .from('data_packages_config')
-              .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id')
+              .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id, is_discovery_root, menu1, menu2, sim_password')
               .eq('id', rule.target_package_id)
               .single();
             return { ...rule, target_package: targetPkg || undefined };
@@ -233,15 +238,21 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
     providerId: string,
     pkg: DataPackage,
     receiverRaw: string,
-  ): Promise<string | null> => {
+  ): Promise<{ ussdCode: string; pinCode: string | null } | null> => {
     // 1. Package-specific
     const { data: pkgLevel } = await supabase
       .from('delivery_instructions')
-      .select('code_template, sim_password')
+      .select('code_template, sim_password, package_id')
       .eq('provider_id', providerId)
       .eq('package_id', pkg.id)
+      .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+
+    // Maamuus is stored directly on the package. Resolve it before
+    // considering generic category/provider instructions (e.g. *729*).
+    const maamuus = buildPreparedMaamuusDelivery(pkg, receiverRaw, pkgLevel);
+    if (maamuus) return maamuus;
 
     let template = pkgLevel?.code_template;
     let simPassword = pkgLevel?.sim_password || '';
@@ -276,7 +287,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
 
     // 4. Fallback to package ussd_code
     if (!template && pkg.ussd_code) {
-      return pkg.ussd_code;
+      return { ussdCode: pkg.ussd_code, pinCode: null };
     }
 
     if (!template) return null;
@@ -286,11 +297,12 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
     const formattedAmount = formatAmountForUssd(pkg.cost_price);
     const packageCode = pkg.ussd_code || '';
 
-    return template
+    const ussdCode = template
       .replace(/\{receiver_phone\}/g, normalizedPhone)
       .replace(/\{package_code\}/g, packageCode)
       .replace(/\{cost_price\}/g, formattedAmount)
       .replace(/\{sim_password\}/g, simPassword);
+    return { ussdCode, pinCode: null };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -381,6 +393,13 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
       packagesToDeliver.push({ pkg, count: 1, delayMinutes: 0 });
     }
 
+    // Validate delivery configuration before creating a pending order.
+    const preparedDeliveries = await Promise.all(packagesToDeliver.map(async item => {
+      const delivery = await lookupUssdTemplate(selectedProviderId, item.pkg, receiverPhone);
+      if (!delivery) throw new Error(`USSD code not found for ${item.pkg.package_name}. Add delivery_instructions first.`);
+      return { ...item, ...delivery };
+    }));
+
     // Create order
     const { data: { user } } = await supabase.auth.getUser();
     const { data: order, error: orderError } = await supabase
@@ -413,11 +432,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
     const queueEntries: any[] = [];
     const now = new Date();
 
-    for (const item of packagesToDeliver) {
-      const ussdCode = await lookupUssdTemplate(selectedProviderId, item.pkg, receiverPhone);
-      if (!ussdCode) {
-        throw new Error(`USSD code not found for ${item.pkg.package_name}. Add delivery_instructions first.`);
-      }
+    for (const item of preparedDeliveries) {
 
       for (let i = 0; i < item.count; i++) {
         const scheduledAt = item.delayMinutes > 0
@@ -428,7 +443,8 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
           order_id: order.id,
           receiver_phone: receiverFormatted,
           provider_name: normalizeProviderSlug(provider.provider_name),
-          ussd_code: ussdCode,
+          ussd_code: item.ussdCode,
+          ...(item.pinCode ? { pin_code: item.pinCode } : {}),
           android_device_id: deviceId,
           sim_slot: simSlot === 1 ? 0 : 1,
           status: 'pending',

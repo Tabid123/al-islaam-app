@@ -14,6 +14,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { sendViaSomlink } from '@/lib/somlink.functions';
 import { calculateAlIslaamProfit, hasUssdFlowDelivery, isUssdFlowCode, isNonFinancialOrder } from '@/lib/profit';
 import { isManuallyApproved, formatApprovalTime } from '@/lib/orderApproval';
+import { buildPreparedMaamuusDelivery } from '@/lib/preparedMaamuus';
 import type { DateRange } from 'react-day-picker';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -215,7 +216,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     if (packageId) {
       const row = await pickOne(
         supabase.from('delivery_instructions')
-          .select('code_template, ussd_code, sim_password')
+          .select('code_template, ussd_code, sim_password, package_id')
           .eq('provider_id', providerId)
           .eq('package_id', packageId)
       );
@@ -224,7 +225,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     if (categoryId) {
       const row = await pickOne(
         supabase.from('delivery_instructions')
-          .select('code_template, ussd_code, sim_password')
+          .select('code_template, ussd_code, sim_password, package_id')
           .eq('provider_id', providerId)
           .eq('category_id', categoryId)
           .is('package_id', null)
@@ -233,7 +234,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     }
     return pickOne(
       supabase.from('delivery_instructions')
-        .select('code_template, ussd_code, sim_password')
+        .select('code_template, ussd_code, sim_password, package_id')
         .eq('provider_id', providerId)
         .is('category_id', null)
         .is('package_id', null)
@@ -261,6 +262,13 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     const provider = catalogProviders.find((p: any) => p.id === selectedPkg.provider_id);
     const providerName = provider?.provider_name || order.provider_name || 'unknown';
     const instruction = await getRetryInstruction(selectedPkg.provider_id, selectedPkg.category_id, selectedPkg.id);
+    let maamuus;
+    try {
+      maamuus = buildPreparedMaamuusDelivery(selectedPkg, newReceiver, instruction);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Invalid Maamuus configuration');
+      return;
+    }
     // Prepared Maamuus packages store only the bare base ('*212*') in
     // ussd_code; the full template '*212*{receiver_phone}#|menu1,menu2'
     // lives in the delivery instruction (Riyokaab keeps the full
@@ -271,9 +279,9 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     // synthesise the receiver slot if neither has it.
     const pkgTemplate = String(selectedPkg.ussd_code || '').trim();
     const instrTemplate = String(instruction?.code_template || instruction?.ussd_code || '').trim();
-    let template = pkgTemplate || instrTemplate;
+    let template = maamuus?.ussdCode || pkgTemplate || instrTemplate;
     const bareMenuPrefix = /^\*(212|870|866|101)\*?$/.test(pkgTemplate);
-    if (bareMenuPrefix || (pkgTemplate && !pkgTemplate.includes('{receiver_phone}') && instrTemplate.includes('{receiver_phone}'))) {
+    if (!maamuus && (bareMenuPrefix || (pkgTemplate && !pkgTemplate.includes('{receiver_phone}') && instrTemplate.includes('{receiver_phone}')))) {
       template = instrTemplate || `${pkgTemplate.replace(/\*$/, '')}*{receiver_phone}#`;
     }
 
@@ -290,7 +298,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
       cost_price: Number(selectedPkg.cost_price || 0),
       delivery_status: 'pending',
       delivery_notes: 'Manual retry — package/receiver may have been changed',
-      discovery_root_id: selectedPkg.is_discovery_root ? selectedPkg.id : null,
+      discovery_root_id: !maamuus && selectedPkg.is_discovery_root ? selectedPkg.id : null,
       discovery_menu_label: null,
     };
 
@@ -338,7 +346,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
       return `${whole}*${frac}`;
     };
 
-    const pin = String(selectedPkg.sim_password || instruction?.sim_password || '').replace(/\D/g, '');
+    const pin = maamuus ? (maamuus.pinCode || '') : String(selectedPkg.sim_password || instruction?.sim_password || '').replace(/\D/g, '');
     let newUssd = template
       .replace(/\{receiver_phone\}/g, newReceiver)
       .replace(/\{customer_phone\}/g, order.customer_phone || newReceiver)

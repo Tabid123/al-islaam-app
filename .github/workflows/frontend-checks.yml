@@ -37,5 +37,8 @@ jobs:
       - name: Verify SMS receipt deduplication and ledger status
         run: node --test tests/paymentReceiptLedger.test.mjs
 
+      - name: Verify prepared Maamuus delivery routing
+        run: node --experimental-strip-types --test tests/preparedMaamuus.test.mjs
+
       - name: Build frontend
         run: bun run build
