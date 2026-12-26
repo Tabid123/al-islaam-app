@@ -22,6 +22,8 @@ export function receiptRange(period: ReceiptPeriod, date?: string) {
 // fake pending when its order already delivered (or failed/cancelled).
 export function receiptStatus(r: ReceiptRow): string {
   const status = (r.status || 'pending').toLowerCase();
+  // An audit copy is not another delivered payment, even when linked to its order.
+  if (status === 'duplicate') return 'duplicate';
   const delivery = (r.order?.delivery_status || '').toLowerCase();
   if (r.order?.status === 'cancelled') return 'cancelled';
   if (r.order && ['delivered', 'failed', 'cancelled'].includes(delivery)) return delivery;
