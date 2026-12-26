@@ -162,8 +162,23 @@ serve(async req => {
       if (!transaction) {
         let ready = false;
         try {
-          const res = await fetch('https://alislaam.app/api/public/somlink-status', { signal: AbortSignal.timeout(10000) });
-          ready = res.ok && (await res.json()).configured === true;
+          // Checkout and delivery must check the same authenticated backend.
+          // Cloudflare is not the Somlink dispatcher and may have no credentials.
+          const url = Deno.env.get('SUPABASE_URL');
+          const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+          if (url && key) {
+            const res = await fetch(`${url.replace(/\/+$/, '')}/functions/v1/somlink-dispatch`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+              body: JSON.stringify({ health: true }),
+              redirect: 'error',
+              signal: AbortSignal.timeout(25000),
+            });
+            if (res.ok) {
+              const health = await res.json();
+              ready = health?.configured === true && health?.login_ok === true;
+            }
+          }
         } catch { /* Fail before charging if the delivery service cannot be reached. */ }
         if (!ready) return json({ error: 'somlink_unavailable', message: 'Adeegga dirista Somlink hadda lama heli karo. Lacag lagama jarin.', safe_to_retry: true }, 409);
       }
