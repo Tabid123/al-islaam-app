@@ -86,6 +86,9 @@ export const SearchInput = ({ value, onChange, placeholder }: { value: string; o
   </div>
 );
 
+// Both Orders and All Transactions use the same final delivery labels.
+export const formatOrderDeliveryStatus = (status: string) => status === 'verification_required' ? 'Xaqiijin ayaa loo baahan yahay' : status ? status[0].toUpperCase() + status.slice(1) : '—';
+
 // Display-only translations: retain the original carrier response and status in storage.
 export const formatVerificationStatus = (status: string) => status === 'verification_required' ? 'Xaqiijin ayaa loo baahan yahay' : status;
 export const formatDeliveryMessage = (message: string) => {

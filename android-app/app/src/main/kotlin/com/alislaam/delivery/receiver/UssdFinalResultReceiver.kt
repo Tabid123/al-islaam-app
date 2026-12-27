@@ -7,6 +7,7 @@ import android.util.Log
 import com.alislaam.delivery.api.DeliveryApiClient
 import com.alislaam.delivery.data.DeliveryDatabase
 import com.alislaam.delivery.service.UssdAccessibilityService
+import com.alislaam.delivery.service.CarrierFailureResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,6 +89,7 @@ class UssdFinalResultReceiver : BroadcastReceiver() {
 
                 val lower = terminalText.lowercase()
                 val status = when {
+                    CarrierFailureResponse.isInsufficientBalance(terminalText) -> "failed"
                     successKeywords.any { lower.contains(it) } -> "completed"
                     failureKeywords.any { lower.contains(it) } -> "failed"
                     else -> {
