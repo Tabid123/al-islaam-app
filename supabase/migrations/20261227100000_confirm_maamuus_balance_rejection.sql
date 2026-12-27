@@ -1,18 +1,53 @@
--- Register the explicit carrier rejection in the existing failure catalog.
--- The existing delivery_queue triggers then classify it as failed even when
--- an older APK reports timeout. Do not change true unknown-response timeouts.
-INSERT INTO public.provider_response_messages (provider_name, message_so, message_en, is_active, display_order)
-SELECT 'Hormuud', 'Haraagaagu kuma filna', 'Your balance is insufficient', true, 5
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.provider_response_messages
-  WHERE lower(provider_name) = 'hormuud'
-    AND lower(trim(message_so)) = 'haraagaagu kuma filna'
-);
-UPDATE public.provider_response_messages
-SET is_active = true
-WHERE lower(provider_name) = 'hormuud'
-  AND lower(trim(message_so)) = 'haraagaagu kuma filna'
-  AND NOT is_active;
+-- Preserve existing configured provider messages; add an explicit balance rejection.
+CREATE OR REPLACE FUNCTION public.is_provider_delivery_failure(p_response text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  SELECT coalesce(
+    public.normalize_provider_text(p_response) LIKE '%lambarkani ma shaqaynayo%'
+    OR public.normalize_provider_text(p_response) LIKE '%this number is not working%'
+    -- Known carrier balance rejection, not an unconfirmed timeout.
+    OR public.normalize_provider_text(p_response) ~ 'haraag(g)?(aagu|a) (kuma|kuguma) filna(n)?'
+    OR public.normalize_provider_text(p_response) LIKE '%your balance is insufficient%'
+    OR public.normalize_provider_text(p_response) LIKE '%insufficient balance%'
+    OR public.normalize_provider_text(p_response) LIKE '%insufficient funds%'
+    OR public.normalize_provider_text(p_response) LIKE '%no accounts found for this subscriber%'
+    OR (
+      public.normalize_provider_text(p_response) LIKE '%error occurred%'
+      AND public.normalize_provider_text(p_response) LIKE '%try again%'
+    )
+    OR (
+      public.normalize_provider_text(p_response) LIKE '%qalad baa dhacay%'
+      AND public.normalize_provider_text(p_response) LIKE '%isku day mar kale%'
+    )
+    OR public.normalize_provider_text(p_response) LIKE '%third party response times out%'
+    OR EXISTS (
+      SELECT 1
+      FROM public.provider_response_messages m
+      WHERE m.is_active
+        AND length(public.normalize_provider_text(p_response)) >= 6
+        AND (
+          (
+            length(public.normalize_provider_text(m.message_so)) >= 6
+            AND position(
+              public.normalize_provider_text(m.message_so)
+              IN public.normalize_provider_text(p_response)
+            ) > 0
+          )
+          OR (
+            length(public.normalize_provider_text(m.message_en)) >= 6
+            AND position(
+              public.normalize_provider_text(m.message_en)
+              IN public.normalize_provider_text(p_response)
+            ) > 0
+          )
+        )
+    ),
+    false
+  );
+$function$;
 
 -- Repair only confirmed, latest rejected attempts which are still timeout.
 -- Existing failure triggers sync the corresponding order. Never touch
