@@ -74,3 +74,13 @@ test('approval time uses Mogadishu time and does not invent missing audit detail
   assert.equal(formatApprovalTime(null), '—');
   assert.equal(formatApprovalTime('invalid'), '—');
 });
+
+test('linked order is authoritative for all lifecycle statuses and the Failed filter group', () => {
+  const statuses = ['failed', 'timeout', 'verification_required', 'processing', 'pending', 'delivered'];
+  const rows = statuses.map((state, i) => row('linked-' + i, 'pending', {...delivered, delivery_status: state}));
+  for (let i = 0; i < statuses.length; i++) assert.equal(receiptStatus(rows[i]), statuses[i]);
+  assert.equal(receiptStatus(row('old-failure', 'failed', {...delivered, delivery_status: 'processing'})), 'processing');
+  assert.equal(receiptStatus(row('duplicate', 'duplicate', delivered)), 'duplicate');
+  assert.equal(summarizeReceipts(rows).failed, 2);
+  assert.equal(summarizeReceipts(rows).pending, 3);
+});
