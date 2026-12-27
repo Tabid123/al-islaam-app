@@ -34,6 +34,9 @@ jobs:
       - name: Verify Somlink manual dashboard and category filters
         run: node --test tests/somlinkManualDashboard.test.mjs
 
+      - name: Verify manual delivery category selection
+        run: node --experimental-strip-types --test tests/manualDeliveryCategories.test.mjs
+
       - name: Verify SMS receipt deduplication and ledger status
         run: node --test tests/paymentReceiptLedger.test.mjs
 

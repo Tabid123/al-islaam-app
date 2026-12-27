@@ -29,6 +29,7 @@ import { CalendarIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { buildPreparedMaamuusDelivery } from '@/lib/preparedMaamuus';
+import { getManualDeliveryCategories, filterManualDeliveryPackages, UNCATEGORIZED_CATEGORY, type ManualDeliveryCategory } from '@/lib/manualDeliveryCategories';
 
 // --- Helper Functions ---
 
@@ -122,22 +123,60 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [packages, setPackages] = useState<DataPackage[]>([]);
+  const [categories, setCategories] = useState<ManualDeliveryCategory[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
+  const [catalogProviderId, setCatalogProviderId] = useState('');
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [bundleRules, setBundleRules] = useState<DeliveryRule[]>([]);
+  const [bundleRulesForPackageId, setBundleRulesForPackageId] = useState('');
+  const [bundleRulesError, setBundleRulesError] = useState(false);
+  const [bundleRevision, setBundleRevision] = useState(0);
 
   // Mode: true = auto-deliver, false = record only
   const [autoDeliver, setAutoDeliver] = useState(true);
 
   // Form state
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [selectedPackageId, setSelectedPackageId] = useState<string>('');
   const [receiverPhone, setReceiverPhone] = useState('');
   const [senderPhone, setSenderPhone] = useState('');
   const [deliveryDate, setDeliveryDate] = useState<Date>(new Date());
   const [notes, setNotes] = useState('');
 
-  // Load providers on mount
+  // Clear dependent selections immediately, including a previous package's bundle rules.
+  const clearPackageSelection = () => {
+    setSelectedPackageId('');
+    setBundleRules([]);
+    setBundleRulesForPackageId('');
+    setBundleRulesError(false);
+  };
+
+  const selectProvider = (id: string) => {
+    if (id === selectedProviderId) return;
+    setSelectedProviderId(id);
+    setSelectedCategoryId('');
+    setCatalogProviderId('');
+    clearPackageSelection();
+  };
+
+  const selectCategory = (id: string) => {
+    if (id === selectedCategoryId) return;
+    setSelectedCategoryId(id);
+    clearPackageSelection();
+  };
+
+  const selectPackage = (id: string) => {
+    if (id === selectedPackageId) return;
+    clearPackageSelection();
+    setSelectedPackageId(id);
+  };
+
+  // Load providers for each open dialog; ignore results from a closed dialog.
   useEffect(() => {
+    if (!open) return;
+    let active = true;
     const loadProviders = async () => {
       const { data } = await supabase
         .from('providers_config')
@@ -145,85 +184,126 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
         .eq('is_active', true)
         .order('display_order');
 
-      if (data) {
+      if (active && data) {
         setProviders(data);
         const matchingProvider = data.find(
-          p => p.provider_name.toLowerCase() === providerName.toLowerCase()
+          p => p.provider_name.trim().toLowerCase() === providerName.trim().toLowerCase()
         );
-        if (matchingProvider) {
-          setSelectedProviderId(matchingProvider.id);
-        }
+        setSelectedProviderId(matchingProvider?.id || '');
       }
     };
 
-    if (open) {
-      loadProviders();
-    }
+    void loadProviders();
+    return () => { active = false; };
   }, [open, providerName]);
 
-  // Load packages when provider changes
+  // Fetch categories belonging to the chosen provider's active packages.
+  // Keep every previously available active package accessible for manual delivery.
   useEffect(() => {
+    let active = true;
+    setPackages([]);
+    setCategories([]);
+    setLoadingPackages(false);
+    setCatalogProviderId('');
+    setCatalogError(false);
+    setSelectedCategoryId('');
+    setSelectedPackageId('');
+    if (!open || !selectedProviderId) return;
+
     const loadPackages = async () => {
-      if (!selectedProviderId) {
-        setPackages([]);
-        return;
-      }
       setLoadingPackages(true);
-      const { data } = await supabase
-        .from('data_packages_config')
-        .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id, is_discovery_root, menu1, menu2, sim_password')
-        .eq('provider_id', selectedProviderId)
-        .eq('is_active', true)
-        .order('selling_price');
-
-      if (data) setPackages(data);
-      setLoadingPackages(false);
-    };
-    loadPackages();
-  }, [selectedProviderId]);
-
-  // Check bundle rules when package changes
-  useEffect(() => {
-    const checkBundleRules = async () => {
-      if (!selectedPackageId) {
-        setBundleRules([]);
-        return;
+      try {
+        const { data, error } = await supabase
+          .from('data_packages_config')
+          .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id, is_discovery_root, menu1, menu2, sim_password')
+          .eq('provider_id', selectedProviderId)
+          .eq('is_active', true)
+          .order('selling_price');
+        if (error) throw error;
+        const list = (data || []) as DataPackage[];
+        const categoryIds = [...new Set(list.flatMap(pkg => pkg.category_id ? [pkg.category_id] : []))];
+        let categoryList: ManualDeliveryCategory[] = [];
+        if (categoryIds.length) {
+          const { data: rows, error: categoryError } = await supabase
+            .from('package_categories')
+            .select('id, category_name')
+            .in('id', categoryIds)
+            .order('display_order');
+          if (categoryError) throw categoryError;
+          categoryList = rows || [];
+        }
+        if (!active) return;
+        setPackages(list);
+        setCategories(getManualDeliveryCategories(list, categoryList));
+        setCatalogProviderId(selectedProviderId);
+      } catch {
+        if (active) setCatalogError(true);
+      } finally {
+        if (active) setLoadingPackages(false);
       }
-      const { data: rules } = await supabase
-        .from('package_delivery_rules')
-        .select('*')
-        .eq('source_package_id', selectedPackageId)
-        .eq('is_active', true)
-        .order('execution_order');
+    };
+    void loadPackages();
+    return () => { active = false; };
+  }, [open, selectedProviderId, catalogRevision]);
 
-      if (rules && rules.length > 0) {
+  const catalogReady = !!selectedProviderId && catalogProviderId === selectedProviderId && !loadingPackages && !catalogError;
+  const filteredPackages = catalogReady
+    ? filterManualDeliveryPackages(packages, categories, selectedCategoryId)
+    : [];
+
+  // Never apply asynchronously loaded bundle rules to a different package.
+  useEffect(() => {
+    let active = true;
+    setBundleRules([]);
+    setBundleRulesForPackageId('');
+    setBundleRulesError(false);
+    if (!open || !selectedPackageId) return;
+    const checkBundleRules = async () => {
+      try {
+        const { data: rules, error } = await supabase
+          .from('package_delivery_rules')
+          .select('*')
+          .eq('source_package_id', selectedPackageId)
+          .eq('is_active', true)
+          .order('execution_order');
+        if (error) throw error;
         const enrichedRules = await Promise.all(
-          rules.map(async (rule) => {
-            const { data: targetPkg } = await supabase
+          (rules || []).map(async (rule) => {
+            const { data: targetPkg, error: targetError } = await supabase
               .from('data_packages_config')
               .select('id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id, is_discovery_root, menu1, menu2, sim_password')
               .eq('id', rule.target_package_id)
               .single();
-            return { ...rule, target_package: targetPkg || undefined };
+            if (targetError || !targetPkg) throw targetError || new Error('Bundle package not found');
+            return { ...rule, target_package: targetPkg };
           })
         );
-        setBundleRules(enrichedRules as DeliveryRule[]);
-      } else {
-        setBundleRules([]);
+        if (active) {
+          setBundleRules(enrichedRules as DeliveryRule[]);
+          setBundleRulesForPackageId(selectedPackageId);
+        }
+      } catch {
+        if (active) setBundleRulesError(true);
       }
     };
-    checkBundleRules();
-  }, [selectedPackageId]);
+    void checkBundleRules();
+    return () => { active = false; };
+  }, [open, selectedPackageId, bundleRevision]);
+
+  const bundleRulesReady = !!selectedPackageId && bundleRulesForPackageId === selectedPackageId && !bundleRulesError;
 
   // Reset form when dialog closes
   useEffect(() => {
     if (!open) {
+      setSelectedProviderId('');
+      setSelectedCategoryId('');
       setSelectedPackageId('');
       setReceiverPhone('');
       setSenderPhone('');
       setDeliveryDate(new Date());
       setNotes('');
       setBundleRules([]);
+      setBundleRulesForPackageId('');
       setAutoDeliver(true);
     }
   }, [open]);
@@ -308,7 +388,8 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!selectedProviderId || !selectedPackageId || !receiverPhone.trim()) {
+    if (loading) return;
+    if (!catalogReady || !selectedCategoryId || !bundleRulesReady || !receiverPhone.trim() || !filteredPackages.some(p => p.id === selectedPackageId)) {
       toast({
         title: language === 'so' ? 'Fadlan buuxi dhammaan meelaha' : 'Please fill all required fields',
         variant: 'destructive',
@@ -327,7 +408,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
     setLoading(true);
 
     try {
-      const selectedPackage = packages.find(p => p.id === selectedPackageId);
+      const selectedPackage = filteredPackages.find(p => p.id === selectedPackageId);
       const selectedProvider = providers.find(p => p.id === selectedProviderId);
       if (!selectedPackage || !selectedProvider) throw new Error('Package or provider not found');
 
@@ -569,7 +650,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
           {/* Provider Selection */}
           <div className="space-y-2">
             <Label>Provider</Label>
-            <Select value={selectedProviderId} onValueChange={setSelectedProviderId}>
+            <Select value={selectedProviderId} onValueChange={selectProvider} disabled={loading}>
               <SelectTrigger>
                 <SelectValue placeholder={language === 'so' ? 'Dooro provider' : 'Select provider'} />
               </SelectTrigger>
@@ -583,23 +664,58 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
             </Select>
           </div>
 
+          {/* Category Selection */}
+          <div className="space-y-2">
+            <Label>Category</Label>
+            <Select value={selectedCategoryId} onValueChange={selectCategory}
+              disabled={!catalogReady || loading || categories.length === 0}>
+              <SelectTrigger>
+                <SelectValue placeholder={loadingPackages
+                  ? (language === 'so' ? 'Waa la soo qaadayaa...' : 'Loading...')
+                  : (language === 'so' ? 'Dooro category' : 'Select category')} />
+              </SelectTrigger>
+              <SelectContent>
+                {categories.map(category => (
+                  <SelectItem key={category.id} value={category.id}>
+                    {category.id === UNCATEGORIZED_CATEGORY
+                      ? (language === 'so' ? 'Qayb la’aan' : 'Uncategorized')
+                      : category.category_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {catalogError && (
+              <p role="alert" className="text-xs text-destructive">
+                {language === 'so' ? 'Xirmooyinka lama soo qaadi karin.' : 'Could not load packages.'}{' '}
+                <button type="button" className="underline" onClick={() => setCatalogRevision(n => n + 1)}>
+                  {language === 'so' ? 'Isku day mar kale' : 'Retry'}
+                </button>
+              </p>
+            )}
+            {catalogReady && categories.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                {language === 'so' ? 'Shirkaddan xirmo diyaar ah ma leh.' : 'No active packages for this provider.'}
+              </p>
+            )}
+          </div>
+
           {/* Package Selection */}
           <div className="space-y-2">
             <Label>Package</Label>
             <Select
               value={selectedPackageId}
-              onValueChange={setSelectedPackageId}
-              disabled={!selectedProviderId || loadingPackages}
+              onValueChange={selectPackage}
+              disabled={!catalogReady || !selectedCategoryId || loading || filteredPackages.length === 0}
             >
               <SelectTrigger>
                 <SelectValue placeholder={
-                  loadingPackages
-                    ? (language === 'so' ? 'Waa la soo qaadayaa...' : 'Loading...')
+                  !selectedCategoryId
+                    ? (language === 'so' ? 'Marka hore dooro category' : 'Select category first')
                     : (language === 'so' ? 'Dooro package' : 'Select package')
                 } />
               </SelectTrigger>
               <SelectContent>
-                {packages.map((pkg) => (
+                {filteredPackages.map((pkg) => (
                   <SelectItem key={pkg.id} value={pkg.id}>
                     {pkg.package_name} - {pkg.data_amount} (${pkg.selling_price})
                   </SelectItem>
@@ -608,8 +724,17 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
             </Select>
           </div>
 
+          {selectedPackageId && bundleRulesError && (
+            <p role="alert" className="text-xs text-destructive">
+              {language === 'so' ? 'Xogta xirmada lama xaqiijin.' : 'Could not verify package details.'}{' '}
+              <button type="button" className="underline" onClick={() => setBundleRevision(n => n + 1)}>
+                {language === 'so' ? 'Isku day mar kale' : 'Retry'}
+              </button>
+            </p>
+          )}
+
           {/* Bundle Info */}
-          {bundleRules.length > 0 && (
+          {bundleRulesReady && bundleRules.length > 0 && (
             <div className="bg-blue-500/10 border border-blue-500/20 rounded-lg p-3 text-sm">
               <div className="flex items-center gap-2 font-medium mb-1">
                 <Package className="h-4 w-4 text-blue-500" />
@@ -679,7 +804,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="flex-1">
               {language === 'so' ? 'Ka noqo' : 'Cancel'}
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1">
+            <Button type="submit" disabled={loading || !catalogReady || !selectedCategoryId || !bundleRulesReady || !receiverPhone.trim()} className="flex-1">
               {loading ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{language === 'so' ? 'Waa la keydiyaa...' : 'Saving...'}</>
               ) : autoDeliver ? (
