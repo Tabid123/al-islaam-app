@@ -26,9 +26,16 @@ export function receiptStatus(r: ReceiptRow): string {
   if (status === 'duplicate') return 'duplicate';
   const delivery = (r.order?.delivery_status || '').toLowerCase();
   if (r.order?.status === 'cancelled') return 'cancelled';
-  if (r.order && ['delivered', 'failed', 'cancelled'].includes(delivery)) return delivery;
-  if (status !== 'matched') return status;
-  return delivery || 'matched';
+  if (r.order && delivery) return delivery;
+  return status;
+}
+
+export function isFailedDeliveryStatus(status: string): boolean {
+  return ['failed', 'timeout', 'error'].includes(status);
+}
+
+export function isPendingDeliveryStatus(status: string): boolean {
+  return ['pending', 'processing', 'queued', 'scheduled', 'verification_required', 'pending_payment'].includes(status);
 }
 
 export function summarizeReceipts(rows: ReceiptRow[]) {
@@ -44,8 +51,8 @@ export function summarizeReceipts(rows: ReceiptRow[]) {
     counted.add(key);
     total++;
     if (!r.order?.accounting_excluded) amount += Number(r.amount || 0);
-    if (['failed', 'timeout', 'error'].includes(status)) failed++;
-    if (['pending', 'processing', 'queued', 'scheduled', 'verification_required', 'pending_payment'].includes(status)) pending++;
+    if (isFailedDeliveryStatus(status)) failed++;
+    if (isPendingDeliveryStatus(status)) pending++;
   }
   return { total, amount, failed, pending, counts };
 }
