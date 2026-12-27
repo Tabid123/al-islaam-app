@@ -3,7 +3,7 @@ import { OrderButtons, useOrderActions, OrderRetryAudit } from './shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
-import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage } from './shared';
+import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage, formatOrderDeliveryStatus } from './shared';
 import { CheckCircle, RotateCcw, ChevronDown, CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -14,6 +14,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { sendViaSomlink } from '@/lib/somlink.functions';
 import { calculateAlIslaamProfit, hasUssdFlowDelivery, isUssdFlowCode, isNonFinancialOrder } from '@/lib/profit';
 import { isManuallyApproved, formatApprovalTime } from '@/lib/orderApproval';
+import { isFailedDeliveryStatus, isPendingDeliveryStatus } from '@/lib/paymentReceiptLedger';
 import { buildPreparedMaamuusDelivery } from '@/lib/preparedMaamuus';
 import type { DateRange } from 'react-day-picker';
 import {
@@ -75,12 +76,10 @@ const DetailRow = ({ label, value, bold }: { label: string; value: string; bold?
 
 const StatusBadge = ({ status, approved = false }: { status: string; approved?: boolean }) => {
   const colors = approved ? 'bg-purple-600 text-white' : status === 'delivered' ? 'bg-green-500 text-white' :
-    status === 'failed' || status === 'timeout' ? 'bg-red-500 text-white' :
+    isFailedDeliveryStatus(status) ? 'bg-red-500 text-white' :
     status === 'pending' ? 'bg-yellow-400 text-yellow-900' :
     status === 'processing' ? 'bg-blue-500 text-white' : 'bg-gray-400 text-white';
-  const label = approved ? 'Approved' : status === 'delivered' ? 'Successfully' : status === 'failed' ? 'Failed' :
-    status === 'timeout' ? 'Timeout' : status === 'pending' ? 'Pending' :
-    status === 'processing' ? 'Processing' : formatVerificationStatus(status);
+  const label = approved ? 'Approved' : formatOrderDeliveryStatus(status);
   return <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${colors}`}>{label}</span>;
 };
 
@@ -197,9 +196,9 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
 
   const filtered = orders.filter(o => {
     if (sourceFilter !== 'all' && o.source !== sourceFilter) return false;
-    if (filter === 'pending') return o.delivery_status === 'pending' || o.delivery_status === 'processing';
+    if (filter === 'pending') return isPendingDeliveryStatus(o.delivery_status);
     if (filter === 'delivered') return o.delivery_status === 'delivered';
-    if (filter === 'failed') return o.delivery_status === 'failed' || o.delivery_status === 'timeout';
+    if (filter === 'failed') return isFailedDeliveryStatus(o.delivery_status);
     return true;
   }).filter(o => !search ||
     o.receiver_phone?.includes(search) ||
@@ -400,9 +399,9 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     loadOrders();
   };
 
-  const pendingCount = orders.filter(o => o.delivery_status === 'pending' || o.delivery_status === 'processing').length;
+  const pendingCount = orders.filter(o => isPendingDeliveryStatus(o.delivery_status)).length;
   const deliveredCount = orders.filter(o => o.delivery_status === 'delivered').length;
-  const failedCount = orders.filter(o => o.delivery_status === 'failed' || o.delivery_status === 'timeout').length;
+  const failedCount = orders.filter(o => isFailedDeliveryStatus(o.delivery_status)).length;
 
   const rangeLabel = dateRange?.from
     ? (dateRange.to && dateRange.to.getTime() !== dateRange.from.getTime()
@@ -516,7 +515,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                   className="w-full grid grid-cols-3 items-center px-3 py-2.5 text-left active:bg-gray-50 dark:active:bg-gray-750"
                 >
                   <div className="flex items-center gap-1">
-                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${displayStatus === 'delivered' ? 'bg-green-500' : displayStatus === 'failed' || displayStatus === 'timeout' ? 'bg-red-500' : 'bg-yellow-400'}`} />
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${displayStatus === 'delivered' ? 'bg-green-500' : isFailedDeliveryStatus(displayStatus) ? 'bg-red-500' : 'bg-yellow-400'}`} />
                     <span className="text-[11px] font-medium text-gray-800 dark:text-white truncate">{formatPhone(order.sender_phone || order.customer_phone)}</span>
                     <span className={`text-[8px] px-1 py-px rounded-full font-bold ${
                       order.source === 'offline' ? 'bg-orange-100 text-orange-700' :
@@ -530,7 +529,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                   <div className="flex items-center justify-end gap-1">
                     <div className="flex min-w-0 flex-col items-end gap-0.5">
                       <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">${Number(order.selling_price).toFixed(2)}</span>
-                      {approved && <span className="text-[9px] font-bold text-purple-700 dark:text-purple-300">Approved</span>}
+                      <span className={`text-[9px] font-bold ${approved ? 'text-purple-700 dark:text-purple-300' : displayStatus === 'delivered' ? 'text-green-600 dark:text-green-400' : isFailedDeliveryStatus(displayStatus) ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}>{approved ? 'Approved' : formatOrderDeliveryStatus(displayStatus)}</span>
                     </div>
                     <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                   </div>
