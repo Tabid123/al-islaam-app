@@ -2,9 +2,21 @@ package com.alislaam.delivery.service
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class MaamuusFlowTest {
+    @Test
+    fun explicitCarrierBalanceRejectionIsFailureNotTimeout() {
+        assertTrue(CarrierFailureResponse.isInsufficientBalance("--Maamuus--\nHaraagaagu kuma filna. | OK"))
+        assertTrue(CarrierFailureResponse.isInsufficientBalance("HARAAGAAGU KUGUMA FILNA"))
+        assertTrue(CarrierFailureResponse.isInsufficientBalance("Insufficient balance"))
+        assertFalse(CarrierFailureResponse.isInsufficientBalance("Haraagaagu waa 12 Dollar."))
+        assertFalse(CarrierFailureResponse.isInsufficientBalance("Maamuus | OK"))
+        assertFalse(CarrierFailureResponse.isInsufficientBalance(""))
+        assertFalse(CarrierFailureResponse.isInsufficientBalance(null))
+    }
+
     @Test
     fun maamuusUsesLocalReceiverWithoutMenuSuffix() {
         assertEquals("*212*612345678#", Ussd870Flow.triggerCode("+252612345678", "*212*"))
