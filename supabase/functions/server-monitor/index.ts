@@ -86,8 +86,8 @@ Deno.serve(async (req) => {
       management: { token_required: true },
     };
 
-    const token = Deno.env.get('SUPABASE_MANAGEMENT_TOKEN');
-    const orgSlug = Deno.env.get('SUPABASE_ORG_SLUG');
+    const token = Deno.env.get('SUPABASE_MANAGEMENT_TOKEN') ?? Deno.env.get('SUPABASE MANAGEMENT TOKEN');
+    const orgSlug = Deno.env.get('SUPABASE_ORG_SLUG') ?? Deno.env.get('SUPABASE ORG SLUG');
     if (token) {
       const mgmt: Record<string, unknown> = { token_required: false };
       const settle = async (key: string, p: Promise<unknown>) => {
@@ -104,6 +104,12 @@ Deno.serve(async (req) => {
             `/v2/organizations/${orgSlug}/usage/meters/function_invocations?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
           settle('realtime_messages', management(
             `/v2/organizations/${orgSlug}/usage/meters/realtime_message_count?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
+          // Free-plan progress bars: dadka galay bishan + kaydka faylasha.
+          // Haddii meter-ku jirin, error ayaa soo noqda UI-guna "lama helin".
+          settle('monthly_active_users', management(
+            `/v2/organizations/${orgSlug}/usage/meters/monthly_active_users?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
+          settle('storage_size', management(
+            `/v2/organizations/${orgSlug}/usage/meters/storage_size?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
         ] : []),
       ]);
       // Per-function invocations/errors (combined stats), capped list.
