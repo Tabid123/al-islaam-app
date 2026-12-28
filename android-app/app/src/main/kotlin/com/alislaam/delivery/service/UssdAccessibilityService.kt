@@ -105,8 +105,8 @@ class UssdAccessibilityService : AccessibilityService() {
         private const val EXPECTING_USSD_TIMEOUT_MS = 30000L
         private const val DEBOUNCE_MS = 400L
         private const val CLICK_DELAY_MS = 350L
-        // Give Samsung/STK dialogs enough time to commit ACTION_SET_TEXT before Send.
-        private const val INPUT_SETTLE_DELAY_MS = 1000L
+        // 400ms settle; Send still blocked until verifyInputAcrossWindows confirms value.
+        private const val INPUT_SETTLE_DELAY_MS = 400L
         private const val MULTI_DIALOG_TIMEOUT_MS = 10000L
         // 200ms cadence for ~3 minutes of active session driving.
         private const val FLOW_WATCHER_MAX_POLLS = 900
@@ -536,7 +536,7 @@ class UssdAccessibilityService : AccessibilityService() {
                                     return@postDelayed
                                 }
 
-                                // The retry also gets a full second to settle. Never verify and
+                                // The retry also settles before verify. Never verify and
                                 // click in the same frame, which caused occasional empty Send taps.
                                 handler.postDelayed({
                                     if (!sameInteractiveSession()) return@postDelayed

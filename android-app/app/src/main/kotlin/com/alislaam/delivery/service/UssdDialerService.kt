@@ -50,10 +50,10 @@ class UssdDialerService : Service() {
         private const val SMS_DEFAULT_LOOKBACK_MS = 60000L // 1 minute for normal polling
         private const val SMS_COUNT_KEY = "last_sms_count" // Smart SMS polling
         private const val LAST_SMS_POLL_TIME_KEY = "last_sms_poll_time" // Track last successful poll
-        private const val DAYTIME_POLL_INTERVAL_MS = 12000L  // 05:01-23:59
-        private const val NIGHT_POLL_INTERVAL_MS = 20000L   // 00:00-05:00
-        private const val BUSY_POLL_INTERVAL_MS = 3000L     // when orders found
-        private const val JITTER_MAX_MS = 2000L             // 1-2s random jitter
+        private const val DAYTIME_POLL_INTERVAL_MS = 3000L  // 05:01-23:59
+        private const val NIGHT_POLL_INTERVAL_MS = 5000L   // 00:00-05:00
+        private const val BUSY_POLL_INTERVAL_MS = 1000L     // when orders found
+        private const val JITTER_MAX_MS = 500L             // 1-2s random jitter
         private const val API_URL = "https://iwdtpouuxbzqhcqhujfv.supabase.co/functions/v1/process-payment-receipt"
     }
     
@@ -301,7 +301,7 @@ class UssdDialerService : Service() {
 
     /**
      * Get base polling interval based on time of day
-     * Daytime (05:01-23:59): 12s, Nighttime (00:00-05:00): 20s
+     * Daytime: 3s, Nighttime: 5s (Maamuus 10-20s target)
      */
     private fun getBaseInterval(): Long {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -359,7 +359,7 @@ class UssdDialerService : Service() {
                         updateNotification("Active - $s successful, $f failed", s, f)
                     }
                     
-                    // Dynamic polling: 3s busy, daytime 12s, nighttime 20s + jitter
+                    // Dynamic polling: 1s busy, daytime 3s, nighttime 5s + jitter
                     val baseInterval = if (foundOrders) BUSY_POLL_INTERVAL_MS else getBaseInterval()
                     delay(addJitter(baseInterval))
                 } catch (e: Exception) {
@@ -500,6 +500,28 @@ class UssdDialerService : Service() {
                             put("ref", "2")
                         }
                         webSocket.send(subscribePayload.toString())
+                        // Wake order poll instantly on new delivery_queue rows.
+                        // Server claim decides ownership; 3s poll remains fallback
+                        // if Realtime/RLS does not deliver the event.
+                        val orderSub = JSONObject().apply {
+                            put("topic", "realtime:public:delivery_queue")
+                            put("event", "phx_join")
+                            put("payload", JSONObject().apply {
+                                put("config", JSONObject().apply {
+                                    put("broadcast", JSONObject().put("self", false))
+                                    put("presence", JSONObject().put("key", ""))
+                                    put("postgres_changes", org.json.JSONArray().apply {
+                                        put(JSONObject().apply {
+                                            put("event", "INSERT")
+                                            put("schema", "public")
+                                            put("table", "delivery_queue")
+                                        })
+                                    })
+                                })
+                            })
+                            put("ref", "3")
+                        }
+                        webSocket.send(orderSub.toString())
                         connected.complete(true)
                     }
                     
@@ -516,6 +538,9 @@ class UssdDialerService : Service() {
                                 val data = payload?.optJSONObject("data")
                                 val record = data?.optJSONObject("record")
                                 
+                                if (msg.optString("topic","").contains("delivery_queue")) {
+                                    serviceScope.launch { pollPendingOrders() }
+                                }
                                 if (record != null && record.optString("device_id") == deviceId && record.optString("status") == "pending") {
                                     android.util.Log.d("UssdDialer", "📨 Realtime: New bulk SMS task received!")
                                     // Process all pending items (batch)
@@ -2334,6 +2359,17 @@ class UssdDialerService : Service() {
         }
     }
     
+
+    /** Final result captured? Wait at most 1.5s instead of fixed 8s. */
+    private suspend fun awaitFinalResultCapture() {
+        val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
+        var waited = 0L
+        while (waited < 1500L) {
+            if (!prefs.getString(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT, null).isNullOrBlank()) return
+            delay(150L); waited += 150L
+        }
+    }
+
     private fun saveUssdResponse(response: String) {
         val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
@@ -2380,7 +2416,7 @@ class UssdDialerService : Service() {
             delay(500)
             elapsed += 500
             if (Ussd870Flow.wasRecentlyFinished(this)) {
-                delay(8000)
+                awaitFinalResultCapture()
                 return true  // result still verified by processOrder
             }
             if (!prefs.getString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE, null).isNullOrBlank()) {
@@ -2493,10 +2529,8 @@ class UssdDialerService : Service() {
 
                 if (isFlow870Session && Ussd870Flow.wasRecentlyFinished(this)) {
                     android.util.Log.d("UssdDialer", "✅ [Flow870] Interactive menu flow finished")
-                    // Give the carrier's final result dialog time to render AND be
-                    // auto-OK'd by the accessibility service before advancing to the
-                    // next order (fixes: final dialog left on screen, OK not tapped).
-                    delay(8000)
+                    // Wait only until final result is captured (max 1.5s), not fixed 8s.
+                    awaitFinalResultCapture()
                     return true
                 }
                 
