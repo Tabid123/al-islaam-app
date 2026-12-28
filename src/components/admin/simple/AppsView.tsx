@@ -48,16 +48,24 @@ export function AppsView({ isSo }: { isSo: boolean }) {
     new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', url, true);
-      xhr.setRequestHeader('Content-Type', 'application/vnd.android.package-archive');
+      // Supabase signed uploads expect multipart/form-data (same shape as
+      // storage-js uploadToSignedUrl), not a raw file body. Sending the raw
+      // APK with an APK Content-Type left the upload stuck at 0%.
+      // Let the browser set the multipart Content-Type + boundary itself.
+      const form = new FormData();
+      form.append('cacheControl', '3600');
+      form.append('', file);
+      xhr.timeout = 10 * 60 * 1000;
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
       };
       xhr.onload = () =>
         xhr.status >= 200 && xhr.status < 300
           ? resolve()
-          : reject(new Error(`Upload failed (${xhr.status})`));
+          : reject(new Error(`Upload failed (${xhr.status}) ${xhr.responseText || ''}`.trim()));
       xhr.onerror = () => reject(new Error('Network error'));
-      xhr.send(file);
+      xhr.ontimeout = () => reject(new Error('Upload timeout — internet-ka hubi oo dib u isku day'));
+      xhr.send(form);
     });
 
   const handleUpload = async () => {
