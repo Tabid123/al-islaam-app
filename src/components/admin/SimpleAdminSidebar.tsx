@@ -19,8 +19,7 @@ import {
   XCircle, ListOrdered, History, Send, Megaphone, CreditCard,
   BarChart3, AlertTriangle, Wallet, Package, Briefcase, Grid3x3,
   Star, Layers, Zap, ImageIcon, WifiOff, ShieldCheck, FileText,
-  Receipt, Moon, Sun, Globe, Banknote, TrendingUp,
-} from 'lucide-react';
+  Receipt, Moon, Sun, Globe, Banknote, TrendingUp, Activity } from 'lucide-react';
 import alIslaamLogo from '@/assets/al-islaam-logo.png';
 import { useAdminPermissions, DETAIL_PERMISSIONS } from '@/hooks/useAdminPermissions';
 
@@ -109,6 +108,7 @@ const menuGroups: MenuItem[] = [
       { label: 'App Settings', labelSo: 'Settings', icon: Settings, path: '/simple-admin/app-settings' },
       { label: 'Somlink Manual Send', labelSo: 'Somlink Dir Manual', icon: Zap, path: '/simple-admin/somlink-manual' },
       { label: 'Apps', labelSo: 'Apps', icon: Smartphone, path: '/simple-admin/apps' },
+      { label: 'Server Monitor', labelSo: 'Dhaqdhaqaaqa Server-ka', icon: Activity, path: '/simple-admin/server-monitor' },
     ],
   },
   {
