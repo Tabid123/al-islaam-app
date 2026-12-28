@@ -5,7 +5,8 @@ import { CheckCircle2, ChevronDown, RefreshCw, TriangleAlert } from 'lucide-reac
 // Dhaqdhaqaaqa Server-ka: hal eegmo oo fudud. Kaarka weyn wuxuu
 // sheegayaa Fiican ama Digniin, 4 tiro oo waaweyn, faahfaahintu waa
 // qarsoon tahay ilaa la taabto. 30 ilbiriqsi kasta waa cusboonaadaa.
-export function ServerMonitorView({ isSo }: { isSo: boolean }) {
+export function ServerMonitorView(_props: { isSo: boolean }) {
+  const isSo = true; // Boggan mar walba Af-Soomaali fudud
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -34,25 +35,32 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
     return `${v} B`;
   };
 
-  const db = data?.database;
-  const mgmt = data?.management;
+  const rawDb = data?.database ?? data?.db ?? data?.stats?.database ?? data?.stats?.db;
+  const db = Array.isArray(rawDb) ? rawDb[0] : rawDb;
+  const mgmt = data?.management ?? data?.mgmt ?? {};
+  const dbSize = db?.database_size_bytes ?? db?.database_size ?? db?.size_bytes ?? db?.db_size_bytes;
+  const connActive = db?.connections_active ?? db?.active_connections ?? db?.connections?.active;
+  const connTotal = db?.connections_total ?? db?.total_connections ?? db?.connections?.total;
+  const connMax = db?.max_connections ?? db?.connections?.max ?? db?.connections_max;
+  const cacheHit = db?.cache_hit_ratio ?? db?.cache_hit_pct ?? db?.cache_hit_percent;
 
   // Digniin haddii: khalad jiro, xiriirradu buuxaan (80%+), ama
   // xawaaruhu hooseeyo (<90%).
-  const connPct = db?.max_connections ? (Number(db.connections_total || 0) / Number(db.max_connections)) * 100 : 0;
+  const connPct = connMax ? (Number(connTotal || 0) / Number(connMax)) * 100 : 0;
   const warnings: string[] = [];
   if (error) warnings.push(isSo ? 'Server-ka lama gaari karo' : 'Cannot reach the server');
+  if (!error && (!db || db.error)) warnings.push(isSo ? 'Xogta kaydka lama helin' : 'Database stats unavailable');
   if (connPct >= 80) warnings.push(isSo ? 'Xiriirrada furan waa buuxaan' : 'Connections are nearly full');
-  if (db?.cache_hit_ratio != null && Number(db.cache_hit_ratio) < 90) warnings.push(isSo ? 'Xawaaraha kaydku waa hooseeyaa' : 'Cache speed is low');
+  if (cacheHit != null && Number(cacheHit) < 90) warnings.push(isSo ? 'Xawaaraha kaydku waa hooseeyaa' : 'Cache speed is low');
   const ok = warnings.length === 0;
 
   if (loading) return <div className="py-16 text-center text-slate-400">…</div>;
 
   const big = [
-    { value: fmtBytes(db?.database_size_bytes), label: isSo ? 'Kaydka xogta' : 'Stored data' },
-    { value: mgmt?.token_required ? '—' : fmtBytes(mgmt?.egress?.summary?.total ?? mgmt?.egress?.total), label: isSo ? 'Xogta baxday · 30 maalmood' : 'Data out · 30 days' },
-    { value: `${db?.connections_active ?? '—'}`, label: isSo ? 'Xiriir furan hadda' : 'Open connections' },
-    { value: db?.cache_hit_ratio != null ? `${db.cache_hit_ratio}%` : '—', label: isSo ? 'Xawaaraha' : 'Speed' },
+    { value: fmtBytes(dbSize), label: isSo ? 'Kaydka xogta' : 'Stored data' },
+    { value: mgmt?.token_required ? '—' : fmtBytes(mgmt?.egress?.summary?.total ?? mgmt?.egress?.total ?? mgmt?.egress_bytes ?? mgmt?.egress?.bytes), label: isSo ? 'Xogta baxday · 30 maalmood' : 'Data out · 30 days' },
+    { value: `${connActive ?? '—'}`, label: isSo ? 'Xiriir furan hadda' : 'Open connections' },
+    { value: cacheHit != null ? `${cacheHit}%` : '—', label: isSo ? 'Xawaaraha' : 'Speed' },
   ];
 
   return (
@@ -113,8 +121,8 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
         <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="text-sm text-slate-500">
             {isSo
-              ? `Xiriirrada: ${db?.connections_active ?? '—'} furan, ${db?.connections_total ?? '—'} guud, ugu badnaan ${db?.max_connections ?? '—'}. Haddii ay buuxaan app-ku wuu gaabiyaa. Xawaare 90% kor waa fiican yahay. Xogta baxday waa tan lacagta Supabase kordhisa.`
-              : `Connections: ${db?.connections_active ?? '—'} active, ${db?.connections_total ?? '—'} total, max ${db?.max_connections ?? '—'}.`}
+              ? `Xiriirrada: ${connActive ?? '—'} furan, ${connTotal ?? '—'} guud, ugu badnaan ${connMax ?? '—'}. Haddii ay buuxaan app-ku wuu gaabiyaa. Xawaare 90% kor waa fiican yahay. Xogta baxday waa tan lacagta Supabase kordhisa.`
+              : `Connections: ${connActive ?? '—'} active, ${connTotal ?? '—'} total, max ${connMax ?? '—'}.`}
           </div>
 
           {Array.isArray(mgmt?.function_stats) && mgmt.function_stats.length > 0 && (
