@@ -47,26 +47,57 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
   // Meter-ka Management API: qaabab kala duwan ayuu u soo celin karaa
   // (array dhibco, {data:[...]}, {summary:{total}}). Wadarta soo saar,
   // haddii aan la helin null (bar-ku wuxuu noqdaa cawl "lama helin").
-  const sumMeter = (m: any): number | null => {
-    if (m == null || m.error) return null;
+  const sumMeter = (m: any, gauge = false): number | null => {
+    if (m == null) return null;
     if (typeof m === 'number') return m;
-    const direct = m.summary?.total ?? m.total ?? m.value ?? m.usage ?? m.bytes ?? m.count;
-    if (direct != null && !isNaN(Number(direct))) return Number(direct);
-    const pts = Array.isArray(m) ? m : (m.data ?? m.points ?? m.values ?? m.series);
-    if (!Array.isArray(pts) || !pts.length) return null;
-    let sum = 0; let seen = false;
-    for (const pt of pts) {
-      const v = typeof pt === 'number' ? pt
-        : pt?.value ?? pt?.usage ?? pt?.quantity ?? pt?.total ?? pt?.bytes ?? pt?.count ?? pt?.amount;
-      if (v != null && !isNaN(Number(v))) { sum += Number(v); seen = true; }
+    const num = (v: any) => (v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : null);
+    const direct = (o: any): number | null => {
+      if (typeof o === 'number') return o;
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+      for (const k of ['total', 'quantity', 'value', 'amount', 'usage', 'bytes', 'count']) {
+        const n = num(o[k]); if (n != null) return n;
+      }
+      return null;
+    };
+    const sumParts = (parts: any): number | null => {
+      const list = Array.isArray(parts) ? parts
+        : parts && typeof parts === 'object' ? Object.values(parts) : [];
+      let sum = 0; let seen = false;
+      for (const p of list) {
+        const n = direct(p) ?? sumParts(p?.breakdown) ?? sumParts(p?.variants);
+        if (n != null) { sum += n; seen = true; }
+      }
+      return seen ? sum : null;
+    };
+    const fromSummary = (o: any): number | null =>
+      direct(o) ?? sumParts(o?.variants) ?? sumParts(o?.breakdown)
+      ?? (Array.isArray(o) ? sumParts(o) : null);
+    // Edge-ku total waa soo saaraa; haddii kale qaabka Alpha-ga
+    // (data.attributes.summary/buckets, variants/breakdown) akhri.
+    const attrs = m.data?.attributes ?? m.attributes ?? m.data ?? m;
+    const summary = direct(m) ?? fromSummary(attrs?.summary) ?? fromSummary(m.summary);
+    if (summary != null) return summary;
+    const buckets = attrs?.buckets ?? m.buckets ?? m.points ?? m.values ?? m.series;
+    if (Array.isArray(buckets) && buckets.length) {
+      const vals = buckets.map((b: any) =>
+        direct(b) ?? sumParts(b?.variants) ?? sumParts(b?.breakdown)).filter((n: any) => n != null);
+      if (vals.length) return gauge ? vals[vals.length - 1] : vals.reduce((a: number, b: number) => a + b, 0);
     }
-    return seen ? sum : null;
+    return Array.isArray(m) ? sumParts(m) : null;
   };
+  const meterError = (m: any) => (m && typeof m === 'object' && m.error ? String(m.error) : null);
   const egressBytes = mgmt?.token_required ? null
     : sumMeter(mgmt?.egress) ?? (mgmt?.egress_bytes != null ? Number(mgmt.egress_bytes) : null);
   const fnCalls = sumMeter(mgmt?.function_invocations);
-  const mau = sumMeter(mgmt?.monthly_active_users);
-  const storageBytes = sumMeter(mgmt?.storage_size);
+  const mau = sumMeter(mgmt?.monthly_active_users, true);
+  const storageBytes = sumMeter(mgmt?.storage_size, true);
+  const meterErrors = [
+    { label: 'Xogta baxday', error: meterError(mgmt?.egress), shape: mgmt?.egress?.shape },
+    { label: 'Shaqooyinka server-ka', error: meterError(mgmt?.function_invocations), shape: mgmt?.function_invocations?.shape },
+    { label: 'Dadka galay bishan', error: meterError(mgmt?.monthly_active_users), shape: mgmt?.monthly_active_users?.shape },
+    { label: 'Kaydka faylasha', error: meterError(mgmt?.storage_size), shape: mgmt?.storage_size?.shape },
+    ...(mgmt?.catalog_error ? [{ label: 'Liiska meter-rada', error: String(mgmt.catalog_error), shape: null }] : []),
+  ].filter((r) => r.error);
 
   // Qorshaha Bilaashka ah (Free plan) xadka: mid walba progress bar.
   const freePlan = [
@@ -150,7 +181,7 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
       <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div>
           <div className="font-bold">Qorshaha Bilaashka ah (Free)</div>
-          <p className="text-xs text-slate-500">Inta la isticmaalay iyo inta kuu hartay. Cagaar waa fiican, jaalle waa digniin, cas waa khatar.</p>
+          <p className="text-xs text-slate-500">Inta la isticmaalay iyo inta kuu hartay. Cagaar waa fiican, jaalle waa digniin, cas waa khatar.{meterErrors.length > 0 ? ' Tiro maqan sababteeda Faahfaahin hoose ka eeg.' : ''}</p>
         </div>
         {freePlan.map((r) => {
           const pct = r.pct;
@@ -194,6 +225,23 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
               ? `Xiriirrada: ${connActive ?? '—'} furan, ${connTotal ?? '—'} guud, ugu badnaan ${connMax ?? '—'}. Haddii ay buuxaan app-ku wuu gaabiyaa. Xawaare 90% kor waa fiican yahay. Xogta baxday waa tan lacagta Supabase kordhisa.`
               : `Connections: ${connActive ?? '—'} active, ${connTotal ?? '—'} total, max ${connMax ?? '—'}.`}
           </div>
+
+          {meterErrors.length > 0 && (
+            <div className="rounded-2xl bg-amber-50 p-3 dark:bg-amber-950/40">
+              <div className="mb-1 font-bold text-amber-800 dark:text-amber-200">Sababta tirooyinka qaar u maqan yihiin</div>
+              {meterErrors.map((r) => (
+                <div key={r.label} className="border-b border-amber-100 py-1 text-sm last:border-0 dark:border-amber-900">
+                  <span className="font-semibold">{r.label}: </span>
+                  <span className="break-words font-mono text-xs text-amber-900 dark:text-amber-100">{r.error}</span>
+                  {r.shape && (
+                    <div className="break-words font-mono text-[11px] text-slate-500">
+                      keys: {JSON.stringify(r.shape)}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {Array.isArray(mgmt?.function_stats) && mgmt.function_stats.length > 0 && (
             <div>
