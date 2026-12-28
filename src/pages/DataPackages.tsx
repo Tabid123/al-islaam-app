@@ -12,6 +12,7 @@ import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { useToast } from '@/hooks/use-toast';
 import { showBannerAd, hideBannerAd } from '@/services/admob';
 import { useConnectivity } from '@/contexts/ConnectivityContext';
+import { VoiceHeaderButton } from '@/components/VoicePromptControls';
 
 interface Category {
   id: string;
@@ -470,7 +471,7 @@ const DataPackages = () => {
             </h1>
             <p className="text-white/80 text-sm">{providerName}</p>
           </div>
-          <div className="w-10"></div> {/* Spacer for centering */}
+          <VoiceHeaderButton />
         </div>
       </div>
 

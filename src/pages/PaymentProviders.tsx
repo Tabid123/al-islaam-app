@@ -29,6 +29,7 @@ import { isApiPayment, paymentRoute, purchaseWithWaafiPay } from '@/lib/waafiPay
 import { purchaseWithEdahab } from '@/lib/edahabPay';
 import { normalizeSomaliPhone } from '@/lib/customerOrders';
 import { VOICES, playVoiceSequence, receiverVoiceFor, isVoiceMuted, resolveVoiceUrl } from '@/lib/voicePrompts';
+import { VoiceHeaderButton } from '@/components/VoicePromptControls';
 const CONFIRMATION_VOICE_URL = VOICES.confirmation;
 interface PaymentProvider {
   id: string;
@@ -1019,6 +1020,7 @@ return <div className="min-h-screen bg-[#efefef] pb-24">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <h1 className="text-lg font-medium">Dooro habka lacag bixinta</h1>
+          <VoiceHeaderButton className="ml-auto" />
         </div>
       </div>
 

@@ -1,29 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Volume2, VolumeX, RotateCcw } from 'lucide-react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { isAdminHost } from '@/lib/adminHost';
 import {
   VOICES,
   playVoiceSequence,
   stopVoice,
   replayLastVoice,
-  hasLastVoice,
   isVoiceMuted,
   setVoiceMuted,
   onVoiceMuteChange,
 } from '@/lib/voicePrompts';
 
 /**
- * Route-aware voice prompts for the customer flow + floating replay/mute.
+ * Route-aware voice prompts for the customer flow (header voice icon).
  * Plays the prompt(s) for the screen the customer just entered; stops on
  * navigation. Admin host / admin routes never get voice prompts.
  */
 const VoicePromptControls = () => {
   const location = useLocation();
-  const [muted, setMuted] = useState(isVoiceMuted());
-  const [canReplay, setCanReplay] = useState(false);
-
-  useEffect(() => onVoiceMuteChange(() => setMuted(isVoiceMuted())), []);
 
   const path = location.pathname;
   const state = (location.state || {}) as { providerName?: string; categoryName?: string };
@@ -36,7 +31,6 @@ const VoicePromptControls = () => {
   useEffect(() => {
     if (!isCustomerRoute) {
       stopVoice();
-      setCanReplay(false);
       return;
     }
     let sequence: string[] = [];
@@ -61,44 +55,63 @@ const VoicePromptControls = () => {
     }
     if (sequence.length) {
       playVoiceSequence(sequence, key);
-      setCanReplay(true);
     } else if (path === '/') {
       // Phone entry screen: PhoneInput plays phone/otp prompts per step
       // (it only mounts after the splash, and only for unverified users).
       // Don't stopVoice here or it would kill that prompt; replay/mute stay.
-      setCanReplay(true);
     } else {
       stopVoice();
-      setCanReplay(hasLastVoice());
     }
     // Stop when leaving this screen so prompts never overlap the next page.
     return () => stopVoice();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, providerName, isCustomerRoute]);
 
-  if (!isCustomerRoute) return null;
+  // No floating bottom buttons: the single voice icon lives in the page
+  // header (VoiceHeaderButton below). This component only plays prompts.
+  return null;
+};
+
+/**
+ * Single voice icon for the customer page header.
+ * Tap = mute / unmute. Long-press = replay the current page prompt.
+ */
+export const VoiceHeaderButton = ({ className = '' }: { className?: string }) => {
+  const [muted, setMuted] = useState(isVoiceMuted());
+  const timer = useRef<number | null>(null);
+  const longPressed = useRef(false);
+
+  useEffect(() => onVoiceMuteChange(() => setMuted(isVoiceMuted())), []);
+
+  const start = () => {
+    longPressed.current = false;
+    timer.current = window.setTimeout(() => {
+      longPressed.current = true;
+      if (!isVoiceMuted()) replayLastVoice();
+    }, 600);
+  };
+  const cancel = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
 
   return (
-    <div className="fixed bottom-24 right-4 z-40 flex flex-col gap-2">
-      {canReplay && !muted && (
-        <button
-          type="button"
-          aria-label="Codka dib u dhageyso"
-          onClick={replayLastVoice}
-          className="w-11 h-11 rounded-full bg-white shadow-lg border border-gray-200 flex items-center justify-center text-green-700 active:scale-95 transition"
-        >
-          <RotateCcw className="w-5 h-5" />
-        </button>
-      )}
-      <button
-        type="button"
-        aria-label={muted ? 'Codka fur' : 'Codka xir'}
-        onClick={() => setVoiceMuted(!muted)}
-        className="w-11 h-11 rounded-full bg-white shadow-lg border border-gray-200 flex items-center justify-center text-green-700 active:scale-95 transition"
-      >
-        {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-      </button>
-    </div>
+    <button
+      type="button"
+      aria-label={muted ? 'Codka fur' : 'Codka xir'}
+      title={muted ? 'Codka fur' : 'Codka xir — long-press: dib u dhageyso'}
+      onPointerDown={start}
+      onPointerUp={cancel}
+      onPointerLeave={cancel}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => {
+        if (longPressed.current) { longPressed.current = false; return; }
+        setVoiceMuted(!muted);
+      }}
+      className={`w-10 h-10 shrink-0 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 active:scale-95 transition ${className}`}
+    >
+      {muted ? <VolumeX className="w-6 h-6 text-white" /> : <Volume2 className="w-6 h-6 text-white" />}
+    </button>
   );
 };
 
