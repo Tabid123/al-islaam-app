@@ -4,6 +4,7 @@ import RotatingBanner from '@/components/RotatingBanner';
 import ProviderCard from '@/components/ProviderCard';
 import PopularPackages from '@/components/PopularPackages';
 import SellSimCard from '@/components/SellSimCard';
+import { VoiceHeaderButton } from '@/components/VoicePromptControls';
 import { Phone, MessageCircle, WifiOff, X, RefreshCw, Headphones, Bot, Search, CalendarClock, Gift } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient, useQuery, QueryClient } from '@tanstack/react-query';
@@ -250,6 +251,7 @@ const ProviderSelection = () => {
               >
                 <Bot className="w-6 h-6 text-white" />
               </button>
+              <VoiceHeaderButton />
             </div>
           </div>
         </div>

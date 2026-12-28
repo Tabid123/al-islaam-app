@@ -9,6 +9,7 @@ import { BottomNavigation } from '@/components/BottomNavigation';
 import { showBannerAd, hideBannerAd } from '@/services/admob';
 import { useConnectivity } from '@/contexts/ConnectivityContext';
 import { useSupportContacts } from '@/hooks/useSupportContacts';
+import { VoiceHeaderButton } from '@/components/VoicePromptControls';
 interface Category {
   id: string;
   category_name: string;
@@ -282,6 +283,7 @@ const CategorySelection = () => {
               <div className="flex gap-3 ml-2">
                 <Phone className="w-6 h-6 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => window.open(support.callUrl, '_self')} />
                 <MessageCircle className="w-6 h-6 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => window.open(support.whatsappUrl, '_blank')} />
+                <VoiceHeaderButton />
               </div>
             </div>
           </div>
