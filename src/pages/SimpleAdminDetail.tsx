@@ -112,7 +112,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'edahab-api': { title: 'eDahab API', titleSo: 'eDahab API', headerBg: 'from-green-600 to-emerald-700' },
   'system-codes': { title: 'System Codes', titleSo: 'USSD Codes', headerBg: 'from-indigo-600 to-indigo-800' },
   apps: { title: 'Apps', titleSo: 'Apps', headerBg: 'from-green-600 to-green-800' },
-  'server-monitor': { title: 'Server Monitor', titleSo: 'Server Monitor', headerBg: 'from-slate-700 to-slate-900' },
+  'server-monitor': { title: 'Server Monitor', titleSo: 'Dhaqdhaqaaqa Server-ka', headerBg: 'from-slate-700 to-slate-900' },
   'somlink-manual': { title: 'Somlink Manual Send', titleSo: 'Somlink Dir Manual', headerBg: 'from-green-600 to-green-800' },
   'discovery-catalog': { title: 'Discovery Prices', titleSo: 'Qiimaha Baarista', headerBg: 'from-sky-600 to-sky-800' },
   ussd: { title: 'USSD Service', titleSo: 'USSD', headerBg: 'from-sky-600 to-sky-800' },

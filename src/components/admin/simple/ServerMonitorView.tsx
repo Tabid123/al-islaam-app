@@ -45,7 +45,7 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 font-bold">
           <Server className="h-5 w-5 text-emerald-600" />
-          {isSo ? 'Server Monitor — dhaqdhaqaaqa Supabase' : 'Server Monitor — Supabase activity'}
+          {isSo ? 'Dhaqdhaqaaqa Server-ka' : 'Server Monitor — Supabase activity'}
         </div>
         <button onClick={load} className="flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-sm text-white">
           <RefreshCw className="h-4 w-4" /> {isSo ? 'Cusbooneysii' : 'Refresh'}
@@ -53,7 +53,7 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
       </div>
       <p className="text-xs text-slate-500">
         {isSo
-          ? '30 second kasta si toos ah ayuu u cusboonaadaa. DB stats waa kuwo dhab ah (real-time); egress waa saacad-saacad (hourly).'
+          ? 'Halkan waxaad ka arki kartaa caafimaadka server-ka. 30 ilbiriqsi kasta si toos ah ayuu u cusboonaadaa. Xogta kaydku waa mid hadda taagan; xogta baxday saacad kasta ayay cusboonaataa.'
           : 'Auto-refreshes every 30s. DB stats are near real-time; egress is hourly buckets.'}
         {data?.fetched_at && <> · {new Date(data.fetched_at).toLocaleTimeString()}</>}
       </p>
@@ -66,7 +66,7 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
       {mgmt?.token_required && (
         <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
           {isSo
-            ? 'Egress + Edge Functions invocations waxay u baahan yihiin Supabase Management token (sbp_…) oo secret ahaan loogu daro edge function-ka: SUPABASE_MANAGEMENT_TOKEN + SUPABASE_ORG_SLUG. DB stats-ka hoose waa shaqeynayaan token la\'aan.'
+            ? 'Si aad u aragto xogta baxday iyo shaqooyinka server-ka, furaha Supabase (Management token) waa in secret ahaan loogu daraa: SUPABASE_MANAGEMENT_TOKEN + SUPABASE_ORG_SLUG. Inta kale hoose furahaas la\'aan waa shaqeynayaan.'
             : 'Egress + Edge Function invocations need a Supabase Management token (sbp_…) set as edge-function secrets: SUPABASE_MANAGEMENT_TOKEN + SUPABASE_ORG_SLUG. DB stats below work without it.'}
         </div>
       )}
@@ -75,34 +75,39 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
         <div className={card}>
           <Database className="mb-1 h-5 w-5 text-emerald-600" />
           <div className="text-xl font-bold">{fmtBytes(db?.database_size_bytes)}</div>
-          <div className="text-xs text-slate-500">Database size</div>
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">{isSo ? 'Cabbirka kaydka' : 'Database size'}</div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-400">{isSo ? 'Inta xog ah ee server-ka ku kaydsan (dalabyo, macmiil, iwm).' : 'How much data is stored.'}</div>
         </div>
         <div className={card}>
           <Activity className="mb-1 h-5 w-5 text-blue-600" />
           <div className="text-xl font-bold">
             {db?.connections_active ?? '—'} / {db?.connections_total ?? '—'}
           </div>
-          <div className="text-xs text-slate-500">
-            Connections active/total (max {db?.max_connections ?? '—'})
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            {isSo ? `Xiriirrada furan (ugu badnaan ${db?.max_connections ?? '—'})` : `Connections active/total (max ${db?.max_connections ?? '—'})`}
           </div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-400">{isSo ? 'Inta xiriir ee hadda server-ka la furan yahay. Haddii uu buuxo, app-ku wuu gaabiyaa.' : 'Open connections now.'}</div>
         </div>
         <div className={card}>
           <Zap className="mb-1 h-5 w-5 text-amber-600" />
           <div className="text-xl font-bold">{db?.cache_hit_ratio ?? '—'}%</div>
-          <div className="text-xs text-slate-500">Cache hit ratio</div>
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">{isSo ? 'Xawaaraha kaydka' : 'Cache hit ratio'}</div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-400">{isSo ? 'Inta jeer ee xogtu si degdeg ah u soo baxdo. 90% kor waa fiican yahay.' : 'Higher is faster.'}</div>
         </div>
         <div className={card}>
           <Server className="mb-1 h-5 w-5 text-violet-600" />
           <div className="text-xl font-bold">
             {mgmt?.token_required ? '—' : fmtBytes(mgmt?.egress?.summary?.total ?? mgmt?.egress?.total)}
           </div>
-          <div className="text-xs text-slate-500">Egress (30 maalmood)</div>
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">{isSo ? 'Xogta baxday (30 maalmood)' : 'Egress (30 days)'}</div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-400">{isSo ? 'Xogta server-ka ka baxday ee dadku soo dejisteen. Tan ayaa lacagta Supabase kordhisa.' : 'Data sent out; drives Supabase cost.'}</div>
         </div>
       </div>
 
       {Array.isArray(mgmt?.function_stats) && mgmt.function_stats.length > 0 && (
         <div className={card}>
-          <div className="mb-2 font-bold">Edge Functions</div>
+          <div className="font-bold">{isSo ? 'Shaqooyinka server-ka' : 'Edge Functions'}</div>
+          <p className="mb-2 text-xs text-slate-500">{isSo ? 'Shaqooyinka gadaal ka shaqeeya: lacag bixinta, dalab dirista iyo kuwa kale. Mid walba waa inuu shaqeynayaa (active).' : 'Background jobs: payments, delivery, etc.'}</p>
           <div className="space-y-1 text-sm">
             {mgmt.function_stats.map((f: any) => (
               <div key={f.slug} className="flex items-center justify-between border-b border-slate-100 py-1 dark:border-slate-800">
@@ -116,7 +121,7 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
           </div>
           <p className="mt-2 text-xs text-slate-500">
             {isSo
-              ? 'Invocations/errors faahfaahintoodu waxay ku jirtaa stats-ka function walba (combined-stats, 1 maalin).'
+              ? 'Inta jeer ee shaqo walba la wacay iyo khaladaadkeeda hal maalin gudahood.'
               : 'Per-function invocations/errors are in each function\'s combined stats (1 day).'}
           </p>
         </div>
@@ -124,13 +129,14 @@ export function ServerMonitorView({ isSo }: { isSo: boolean }) {
 
       {Array.isArray(db?.top_tables) && (
         <div className={card}>
-          <div className="mb-2 font-bold">{isSo ? 'Miisaska ugu waaweyn' : 'Largest tables'}</div>
+          <div className="font-bold">{isSo ? 'Qaybaha xogta ugu waaweyn' : 'Largest tables'}</div>
+          <p className="mb-2 text-xs text-slate-500">{isSo ? 'Meelaha xogtu ugu badan tahay kaydka. Haddii mid si degdeg ah u weynaado, waa in la fiiriyaa.' : 'Where most stored data sits.'}</p>
           <div className="space-y-1 text-sm">
             {db.top_tables.map((t: any) => (
               <div key={t.name} className="flex items-center justify-between border-b border-slate-100 py-1 dark:border-slate-800">
                 <span className="font-mono text-xs">{t.name}</span>
                 <span className="text-xs text-slate-500">
-                  {fmtBytes(t.size_bytes)} · ~{Number(t.rows_estimate).toLocaleString()} rows
+                  {fmtBytes(t.size_bytes)} · ~{Number(t.rows_estimate).toLocaleString()} {isSo ? 'diiwaan' : 'rows'}
                 </span>
               </div>
             ))}

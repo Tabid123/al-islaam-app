@@ -108,7 +108,7 @@ const menuGroups: MenuItem[] = [
       { label: 'App Settings', labelSo: 'Settings', icon: Settings, path: '/simple-admin/app-settings' },
       { label: 'Somlink Manual Send', labelSo: 'Somlink Dir Manual', icon: Zap, path: '/simple-admin/somlink-manual' },
       { label: 'Apps', labelSo: 'Apps', icon: Smartphone, path: '/simple-admin/apps' },
-      { label: 'Server Monitor', labelSo: 'Server Monitor', icon: Activity, path: '/simple-admin/server-monitor' },
+      { label: 'Server Monitor', labelSo: 'Dhaqdhaqaaqa Server-ka', icon: Activity, path: '/simple-admin/server-monitor' },
     ],
   },
   {
