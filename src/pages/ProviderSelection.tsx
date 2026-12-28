@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import RotatingBanner from '@/components/RotatingBanner';
 import ProviderCard from '@/components/ProviderCard';
 import PopularPackages from '@/components/PopularPackages';
+import SellSimCard from '@/components/SellSimCard';
 import { Phone, MessageCircle, WifiOff, X, RefreshCw, Headphones, Bot, Search, CalendarClock, Gift } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient, useQuery, QueryClient } from '@tanstack/react-query';
@@ -328,6 +329,11 @@ const ProviderSelection = () => {
               <span className="text-accent-foreground font-medium text-[13px] pb-0.5">Offline Mode</span>
             </button>
           </div>
+        </div>
+
+        {/* Sell SIM Card */}
+        <div className="px-4 mt-6">
+          <SellSimCard />
         </div>
 
         {/* Popular Packages */}

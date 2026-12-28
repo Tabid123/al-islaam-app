@@ -80,6 +80,7 @@ const SmsLacagoCards = lazyRetry(() => import('@/components/admin/SmsLacagoCards
 const SmsLogsViewer = lazyRetry(() => import('@/components/admin/SmsLogsViewer'));
 const DeliveryTracker = lazyRetry(() => import('@/components/admin/DeliveryTracker').then(m => ({ default: m.DeliveryTracker })));
 const BankTransactions = lazyRetry(() => import('@/components/admin/BankTransactions').then(m => ({ default: m.BankTransactions })));
+const SimCardsView = lazyRetry(() => import('@/components/admin/simple/SimCardsView').then(m => ({ default: m.SimCardsView })));
 
 interface DetailConfig {
   title: string;
@@ -134,6 +135,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'unmatched': { title: 'Unmatched Payments', titleSo: 'Lacago La Heli Waayay', headerBg: 'from-red-600 to-red-800' },
   'sms-logs': { title: 'SMS Logs', titleSo: 'SMS', headerBg: 'from-indigo-600 to-indigo-800' },
   'bank-transactions': { title: 'Bank Transactions', titleSo: 'Lacagaha Bank-ka', headerBg: 'from-emerald-600 to-emerald-800' },
+  'sim-cards': { title: 'SIM Cards', titleSo: 'SIM Cards', headerBg: 'from-violet-600 to-purple-800' },
 };
 
 const LazyFallback = () => (
@@ -227,6 +229,7 @@ const SimpleAdminDetail = () => {
       case 'unmatched': return <UnmatchedPayments />;
       case 'sms-logs': return <SmsLogsViewer />;
       case 'bank-transactions': return <BankTransactions isSo={isSo} />;
+      case 'sim-cards': return <SimCardsView isSo={isSo} />;
       default: return <LazyFallback />;
     }
   };
