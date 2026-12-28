@@ -1,6 +1,8 @@
 -- Server Monitor: DB stats for admin page. Called only by the
 -- server-monitor edge function with the service role; never exposed
 -- to anon/authenticated clients directly.
+-- Admin authorization is checked in the edge function against
+-- public.user_roles (Al-Islaam has no public.profiles table).
 create or replace function public.server_monitor_db_stats()
 returns jsonb
 language sql

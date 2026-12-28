@@ -58,7 +58,10 @@ Deno.serve(async (req) => {
     );
     if (userErr || !userData?.user) return json({ error: 'unauthorized' }, 401);
     const uid = userData.user.id;
-    const { data: roles } = await admin.from('user_roles').select('role').eq('user_id', uid);
+    // NOTE: admin roles live in public.user_roles — there is no
+    // public.profiles table in Al-Islaam (live correction 2026-12-28).
+    const { data: roles, error: rolesErr } = await admin.from('user_roles').select('role').eq('user_id', uid);
+    if (rolesErr) return json({ error: `user_roles: ${rolesErr.message}` }, 500);
     const roleList = (roles || []).map((r: any) => r.role);
     if (!roleList.length) return json({ error: 'forbidden' }, 403);
     if (!roleList.includes('super_admin')) {
@@ -72,11 +75,14 @@ Deno.serve(async (req) => {
 
     if (cache && Date.now() - cache.at < 60_000) return json(cache.data);
 
-    const { data: db, error: dbErr } = await admin.rpc('server_monitor_db_stats');
+    const { data: dbRaw, error: dbErr } = await admin.rpc('server_monitor_db_stats');
+    const db = Array.isArray(dbRaw) ? dbRaw[0] : dbRaw;
+    const database = dbErr ? { error: dbErr.message } : db;
     const result: Record<string, unknown> = {
       fetched_at: new Date().toISOString(),
       project_ref: PROJECT_REF,
-      database: dbErr ? { error: dbErr.message } : db,
+      database,
+      db: database,
       management: { token_required: true },
     };
 
