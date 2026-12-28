@@ -37,8 +37,81 @@ async function management(path: string, token: string) {
   const res = await fetch(`https://api.supabase.com${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error(`Management API ${res.status} on ${path.split('?')[0]}`);
+  if (!res.ok) {
+    // Surface Supabase's own reason (e.g. missing_permissions:
+    // billing_read / organization_admin_read / analytics_usage_read)
+    // instead of a bare 403, so the admin/logs show what to fix.
+    const body = (await res.text()).slice(0, 300);
+    throw new Error(`Management API ${res.status} on ${path.split('?')[0]}: ${body}`);
+  }
   return res.json();
+}
+
+// Usage meters (Alpha): GET /v2/organizations/{slug}/usage/meters/{meter}
+// Docs: start_at + end_at are REQUIRED (ISO 8601, <=60 days); there is
+// no `bucket` parameter. project_refs restricts to this project —
+// required when the token/member only has project-level access, and
+// harmless for org/legacy tokens. Meter ids come from the public
+// catalog (/v2/public/usage-meter-catalog); resolve them dynamically
+// because guessed ids (realtime_message_count) returned 400.
+const METER_FALLBACK: Record<string, string> = {
+  egress: 'egress',
+  function_invocations: 'function_invocations',
+  realtime_messages: 'realtime_messages',
+  monthly_active_users: 'monthly_active_users',
+  storage_size: 'storage_size',
+};
+function pickMeter(catalog: any[], key: string): string {
+  const rows = catalog.map((m) => ({
+    id: String(m?.id ?? ''),
+    name: String(m?.attributes?.display_name ?? '').toLowerCase(),
+    service: String(m?.attributes?.service ?? ''),
+  })).filter((m) => m.id);
+  const has = (m: any, ...words: string[]) =>
+    words.every((w) => m.id.includes(w) || m.name.includes(w));
+  const find = (fn: (m: any) => boolean) => rows.find(fn)?.id;
+  const resolved =
+    key === 'egress' ? find((m) => has(m, 'egress') && !has(m, 'cached'))
+    : key === 'function_invocations' ? find((m) => has(m, 'function') && has(m, 'invocation'))
+    : key === 'realtime_messages' ? find((m) => has(m, 'realtime') && has(m, 'message'))
+    : key === 'monthly_active_users' ? find((m) => has(m, 'active') && has(m, 'user'))
+    : key === 'storage_size' ? find((m) => m.service === 'storage' && !has(m, 'egress'))
+    : undefined;
+  return resolved ?? METER_FALLBACK[key] ?? key;
+}
+// The meter response is summary + buckets split by variant/breakdown;
+// extract a single total for the UI progress bars (summary first —
+// gauge meters like storage/MAU must not sum daily buckets).
+function meterTotal(raw: any): number | null {
+  const num = (v: any) => (v != null && !isNaN(Number(v)) ? Number(v) : null);
+  const fromSummary = (o: any): number | null => {
+    if (!o || typeof o !== 'object') return null;
+    for (const k of ['total', 'quantity', 'value', 'usage', 'bytes', 'count']) {
+      const n = num(o[k]); if (n != null) return n;
+    }
+    if (Array.isArray(o.variants)) {
+      let sum = 0, seen = false;
+      for (const v of o.variants) { const n = fromSummary(v); if (n != null) { sum += n; seen = true; } }
+      if (seen) return sum;
+    }
+    return null;
+  };
+  return fromSummary(raw?.summary) ?? fromSummary(raw?.data?.attributes?.summary)
+    ?? fromSummary(raw?.data?.summary) ?? fromSummary(raw?.attributes?.summary)
+    ?? fromSummary(raw);
+}
+async function usageMeter(slug: string, meter: string, token: string) {
+  const start = new Date(Date.now() - 30 * 864e5).toISOString();
+  const end = new Date().toISOString();
+  const q = `start_at=${encodeURIComponent(start)}&end_at=${encodeURIComponent(end)}`
+    + `&project_refs=${PROJECT_REF}`;
+  const raw = await management(
+    `/v2/organizations/${encodeURIComponent(slug)}/usage/meters/${encodeURIComponent(meter)}?${q}`,
+    token);
+  const total = meterTotal(raw);
+  return (raw && typeof raw === 'object' && !Array.isArray(raw))
+    ? { ...raw, meter, ...(total != null ? { total } : {}) }
+    : { meter, data: raw, ...(total != null ? { total } : {}) };
 }
 
 Deno.serve(async (req) => {
@@ -80,8 +153,8 @@ Deno.serve(async (req) => {
       management: { token_required: true },
     };
 
-    const token = Deno.env.get('SUPABASE_MANAGEMENT_TOKEN') ?? Deno.env.get('SUPABASE MANAGEMENT TOKEN');
-    const orgSlug = Deno.env.get('SUPABASE_ORG_SLUG') ?? Deno.env.get('SUPABASE ORG SLUG');
+    const token = (Deno.env.get('SUPABASE_MANAGEMENT_TOKEN') ?? Deno.env.get('SUPABASE MANAGEMENT TOKEN'))?.trim();
+    const orgSlug = (Deno.env.get('SUPABASE_ORG_SLUG') ?? Deno.env.get('SUPABASE ORG SLUG'))?.trim().toLowerCase();
     if (token) {
       const mgmt: Record<string, unknown> = { token_required: false };
       const settle = async (key: string, p: Promise<unknown>) => {
@@ -91,21 +164,17 @@ Deno.serve(async (req) => {
         settle('api_counts_1day', management(
           `/v1/projects/${PROJECT_REF}/analytics/endpoints/usage.api-counts?interval=1day`, token)),
         settle('functions', management(`/v1/projects/${PROJECT_REF}/functions`, token)),
-        ...(orgSlug ? [
-          settle('egress', management(
-            `/v2/organizations/${orgSlug}/usage/meters/egress?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
-          settle('function_invocations', management(
-            `/v2/organizations/${orgSlug}/usage/meters/function_invocations?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
-          settle('realtime_messages', management(
-            `/v2/organizations/${orgSlug}/usage/meters/realtime_message_count?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
-          // Free-plan progress bars: dadka galay bishan + kaydka faylasha.
-          // Haddii meter-ku jirin, error ayaa soo noqda UI-guna "lama helin".
-          settle('monthly_active_users', management(
-            `/v2/organizations/${orgSlug}/usage/meters/monthly_active_users?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
-          settle('storage_size', management(
-            `/v2/organizations/${orgSlug}/usage/meters/storage_size?start_at=${new Date(Date.now() - 30 * 864e5).toISOString()}&end_at=${new Date().toISOString()}&bucket=day`, token)),
-        ] : []),
+        ...(orgSlug ? [] : []),
       ]);
+      if (orgSlug) {
+        let catalog: any[] = [];
+        try {
+          const cat = await management('/v2/public/usage-meter-catalog', token);
+          catalog = Array.isArray(cat?.data) ? cat.data : [];
+        } catch { /* fallback meter ids below */ }
+        await Promise.all(Object.keys(METER_FALLBACK).map((key) =>
+          settle(key, usageMeter(orgSlug, pickMeter(catalog, key), token))));
+      }
       // Per-function invocations/errors (combined stats), capped list.
       const fns = Array.isArray(mgmt.functions) ? (mgmt.functions as any[]).slice(0, 20) : [];
       mgmt.function_stats = await Promise.all(fns.map(async (f) => {
