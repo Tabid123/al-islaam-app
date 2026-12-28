@@ -18,6 +18,14 @@ class MaamuusFlowTest {
     }
 
     @Test
+    fun wrongPinIsFailureNotDeliveredOrTimeout() {
+        assertTrue(CarrierFailureResponse.isWrongPin("--Maamuus--\nPIN-ka aad galisay waa qalad | OK"))
+        assertTrue(CarrierFailureResponse.isExplicitFailure("PIN-ka aad galisay waa qalad"))
+        assertFalse(CarrierFailureResponse.isWrongPin("PIN-ka geli"))
+        assertFalse(CarrierFailureResponse.isWrongPin(null))
+    }
+
+    @Test
     fun maamuusUsesLocalReceiverWithoutMenuSuffix() {
         assertEquals("*212*612345678#", Ussd870Flow.triggerCode("+252612345678", "*212*"))
         assertEquals("*212*612345678#", Ussd870Flow.triggerCode("0612345678", "*212*"))

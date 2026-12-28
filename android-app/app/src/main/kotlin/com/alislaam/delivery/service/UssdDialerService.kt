@@ -1778,7 +1778,7 @@ class UssdDialerService : Service() {
                 )
                 
                 var hasSuccess = successKeywords.any { responseText.contains(it) }
-                var hasFailure = CarrierFailureResponse.isInsufficientBalance(responseText) || failureKeywords.any { responseText.contains(it) }
+                var hasFailure = CarrierFailureResponse.isExplicitFailure(responseText) || failureKeywords.any { responseText.contains(it) }
                 
                 // ===== LATE-CALLBACK RECHECK =====
                 // If response is empty after silent timeout, wait extra 5s for late AccessibilityService capture
@@ -1789,7 +1789,7 @@ class UssdDialerService : Service() {
                     providerResponse = ussdResponse ?: ""
                     responseText = providerResponse.lowercase()
                     hasSuccess = successKeywords.any { responseText.contains(it) }
-                    hasFailure = CarrierFailureResponse.isInsufficientBalance(responseText) || failureKeywords.any { responseText.contains(it) }
+                    hasFailure = CarrierFailureResponse.isExplicitFailure(responseText) || failureKeywords.any { responseText.contains(it) }
                     if (responseText.isNotEmpty()) {
                         android.util.Log.d("UssdDialer", "✅ Late USSD response captured: ${responseText.take(100)}")
                     }
@@ -1829,7 +1829,7 @@ class UssdDialerService : Service() {
 
                 
                 when {
-                    CarrierFailureResponse.isInsufficientBalance(responseText) -> {
+                    CarrierFailureResponse.isExplicitFailure(responseText) -> {
                         detectedStatus = "failed"
                         detectedError = "Provider rejected delivery: ${providerResponse.take(200)}"
                     }

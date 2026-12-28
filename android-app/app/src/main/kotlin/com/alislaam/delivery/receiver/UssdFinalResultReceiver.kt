@@ -89,7 +89,7 @@ class UssdFinalResultReceiver : BroadcastReceiver() {
 
                 val lower = terminalText.lowercase()
                 val status = when {
-                    CarrierFailureResponse.isInsufficientBalance(terminalText) -> "failed"
+                    CarrierFailureResponse.isExplicitFailure(terminalText) -> "failed"
                     successKeywords.any { lower.contains(it) } -> "completed"
                     failureKeywords.any { lower.contains(it) } -> "failed"
                     else -> {
