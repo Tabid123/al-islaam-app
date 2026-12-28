@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { CreditCard } from 'lucide-react';
+import { CardSim } from 'lucide-react';
 
 type MiniProvider = { provider_name: string; display_name: string; logo_url: string | null };
 const TARGET = ['Hormuud', 'Somnet', 'Somtel'];
@@ -14,15 +14,14 @@ const SellSimCard = () => {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const { data } = await supabase
-        .from('providers_config')
-        .select('provider_name, provider_logo')
-        .in('provider_name', TARGET);
+      // Same anon-safe RPC the home provider list uses; logos are database-exact.
+      const { data } = await supabase.rpc('get_active_providers');
       if (!mounted || !data) return;
-      const ordered = TARGET
-        .map((n) => data.find((d: any) => d.provider_name === n))
-        .filter(Boolean)
-        .map((d: any) => ({ provider_name: d.provider_name, display_name: d.provider_name, logo_url: d.provider_logo })) as MiniProvider[];
+      const ordered = TARGET.map((n) => {
+        const row = (data as any[]).find((d: any) =>
+          String(d.provider_name || '').toLowerCase().includes(n.toLowerCase()));
+        return { provider_name: n, display_name: n, logo_url: row?.provider_logo || null };
+      }) as MiniProvider[];
       setProviders(ordered);
     })();
     return () => { mounted = false; };
@@ -58,7 +57,7 @@ const SellSimCard = () => {
           </div>
 
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <CreditCard className="w-10 h-10 text-primary" />
+            <CardSim className="w-12 h-12 text-primary" strokeWidth={1.5} />
           </div>
         </div>
 
@@ -70,7 +69,7 @@ const SellSimCard = () => {
               className="flex items-center justify-center gap-1.5 rounded-full border border-border/60 bg-background px-2 py-1.5 hover:bg-muted active:scale-95 transition-all shadow-sm"
             >
               {p.logo_url ? (
-                <img src={p.logo_url} alt={`${p.display_name} logo`} className="w-4 h-4 rounded-full object-contain" loading="lazy" />
+                <img src={p.logo_url} alt={`${p.display_name} logo`} className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
               ) : (
                 <span className="w-4 h-4 rounded-full bg-muted" />
               )}
