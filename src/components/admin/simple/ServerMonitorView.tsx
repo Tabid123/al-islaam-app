@@ -44,6 +44,39 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
   const connMax = db?.max_connections ?? db?.connections?.max ?? db?.connections_max;
   const cacheHit = db?.cache_hit_ratio ?? db?.cache_hit_pct ?? db?.cache_hit_percent;
 
+  // Meter-ka Management API: qaabab kala duwan ayuu u soo celin karaa
+  // (array dhibco, {data:[...]}, {summary:{total}}). Wadarta soo saar,
+  // haddii aan la helin null (bar-ku wuxuu noqdaa cawl "lama helin").
+  const sumMeter = (m: any): number | null => {
+    if (m == null || m.error) return null;
+    if (typeof m === 'number') return m;
+    const direct = m.summary?.total ?? m.total ?? m.value ?? m.usage ?? m.bytes ?? m.count;
+    if (direct != null && !isNaN(Number(direct))) return Number(direct);
+    const pts = Array.isArray(m) ? m : (m.data ?? m.points ?? m.values ?? m.series);
+    if (!Array.isArray(pts) || !pts.length) return null;
+    let sum = 0; let seen = false;
+    for (const pt of pts) {
+      const v = typeof pt === 'number' ? pt
+        : pt?.value ?? pt?.usage ?? pt?.quantity ?? pt?.total ?? pt?.bytes ?? pt?.count ?? pt?.amount;
+      if (v != null && !isNaN(Number(v))) { sum += Number(v); seen = true; }
+    }
+    return seen ? sum : null;
+  };
+  const egressBytes = mgmt?.token_required ? null
+    : sumMeter(mgmt?.egress) ?? (mgmt?.egress_bytes != null ? Number(mgmt.egress_bytes) : null);
+  const fnCalls = sumMeter(mgmt?.function_invocations);
+  const mau = sumMeter(mgmt?.monthly_active_users);
+  const storageBytes = sumMeter(mgmt?.storage_size);
+
+  // Qorshaha Bilaashka ah (Free plan) xadka: mid walba progress bar.
+  const freePlan = [
+    { label: 'Kaydka xogta', used: dbSize != null ? Number(dbSize) : null, limit: 500e6, fmt: fmtBytes, limitLabel: '500 MB' },
+    { label: 'Xogta baxday', used: egressBytes, limit: 5e9, fmt: fmtBytes, limitLabel: '5 GB' },
+    { label: 'Shaqooyinka server-ka', used: fnCalls, limit: 500_000, fmt: (n: number) => Math.round(n).toLocaleString(), limitLabel: '500,000' },
+    { label: 'Dadka galay bishan', used: mau, limit: 50_000, fmt: (n: number) => Math.round(n).toLocaleString(), limitLabel: '50,000' },
+    { label: 'Kaydka faylasha', used: storageBytes, limit: 1e9, fmt: fmtBytes, limitLabel: '1 GB' },
+  ].map((r) => ({ ...r, pct: r.used != null && r.limit ? (r.used / r.limit) * 100 : null }));
+
   // Digniin haddii: khalad jiro, xiriirradu buuxaan (80%+), ama
   // xawaaruhu hooseeyo (<90%).
   const connPct = connMax ? (Number(connTotal || 0) / Number(connMax)) * 100 : 0;
@@ -52,13 +85,18 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
   if (!error && (!db || db.error)) warnings.push(isSo ? 'Xogta kaydka lama helin' : 'Database stats unavailable');
   if (connPct >= 80) warnings.push(isSo ? 'Xiriirrada furan waa buuxaan' : 'Connections are nearly full');
   if (cacheHit != null && Number(cacheHit) < 90) warnings.push(isSo ? 'Xawaaraha kaydku waa hooseeyaa' : 'Cache speed is low');
+  for (const r of freePlan) {
+    if (r.pct != null && r.pct >= 80) {
+      warnings.push(`Free plan: ${r.label} ${Math.round(r.pct)}% waa buuxsamayaa`);
+    }
+  }
   const ok = warnings.length === 0;
 
   if (loading) return <div className="py-16 text-center text-slate-400">…</div>;
 
   const big = [
     { value: fmtBytes(dbSize), label: isSo ? 'Kaydka xogta' : 'Stored data' },
-    { value: mgmt?.token_required ? '—' : fmtBytes(mgmt?.egress?.summary?.total ?? mgmt?.egress?.total ?? mgmt?.egress_bytes ?? mgmt?.egress?.bytes), label: isSo ? 'Xogta baxday · 30 maalmood' : 'Data out · 30 days' },
+    { value: fmtBytes(egressBytes), label: isSo ? 'Xogta baxday · 30 maalmood' : 'Data out · 30 days' },
     { value: `${connActive ?? '—'}`, label: isSo ? 'Xiriir furan hadda' : 'Open connections' },
     { value: cacheHit != null ? `${cacheHit}%` : '—', label: isSo ? 'Xawaaraha' : 'Speed' },
   ];
@@ -106,6 +144,38 @@ export function ServerMonitorView(_props: { isSo: boolean }) {
             <div className="mt-1 text-sm text-slate-500">{b.label}</div>
           </div>
         ))}
+      </div>
+
+      {/* Qorshaha Bilaashka ah: progress bar mid walba */}
+      <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <div className="font-bold">Qorshaha Bilaashka ah (Free)</div>
+          <p className="text-xs text-slate-500">Inta la isticmaalay iyo inta kuu hartay. Cagaar waa fiican, jaalle waa digniin, cas waa khatar.</p>
+        </div>
+        {freePlan.map((r) => {
+          const pct = r.pct;
+          const barColor = pct == null ? 'bg-slate-300'
+            : pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-amber-400' : 'bg-emerald-500';
+          const pctLabel = pct == null ? 'lama helin wali'
+            : pct >= 100 ? 'Waa buuxsamay!' : `${Math.round(pct)}%`;
+          return (
+            <div key={r.label}>
+              <div className="mb-1 flex items-baseline justify-between text-sm">
+                <span className="font-semibold">{r.label}</span>
+                <span className="text-slate-500">
+                  {r.used != null ? `${r.fmt(r.used)} / ${r.limitLabel}` : `— / ${r.limitLabel}`}
+                  {' · '}<span className="font-bold">{pctLabel}</span>
+                </span>
+              </div>
+              <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div
+                  className={`h-full rounded-full ${barColor}`}
+                  style={{ width: `${pct == null ? 0 : Math.min(100, Math.max(2, pct))}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Faahfaahin: qarsoon ilaa la taabto */}
