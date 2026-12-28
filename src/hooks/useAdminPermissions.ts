@@ -47,6 +47,7 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
   banners: 'manage_settings',
   'app-settings': 'manage_settings',
   apps: 'manage_settings',
+  'server-monitor': 'manage_settings',
   'somlink-manual': 'manage_settings',
   'waafipay-api': 'manage_settings',
   'edahab-api': 'manage_settings',

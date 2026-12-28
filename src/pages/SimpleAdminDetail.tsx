@@ -48,6 +48,7 @@ const BannersCustomView = lazyRetry(() => import('@/components/admin/simple/Conf
 const PaymentSettingsCustomView = lazyRetry(() => import('@/components/admin/simple/ConfigViews').then(m => ({ default: m.PaymentSettingsCustomView })));
 const SystemCodesCustomView = lazyRetry(() => import('@/components/admin/simple/ConfigViews').then(m => ({ default: m.SystemCodesCustomView })));
 const AppsView = lazyRetry(() => import('@/components/admin/simple/AppsView').then(m => ({ default: m.AppsView })));
+const ServerMonitorView = lazyRetry(() => import('@/components/admin/simple/ServerMonitorView').then(m => ({ default: m.ServerMonitorView })));
 const SomlinkManualView = lazyRetry(() => import('@/components/admin/simple/SomlinkManualView').then(m => ({ default: m.SomlinkManualView })));
 const UssdView = lazyRetry(() => import('@/components/admin/simple/UssdView').then(m => ({ default: m.UssdView })));
 const DiscoveryCatalogView = lazyRetry(() => import('@/components/admin/simple/DiscoveryCatalogView'));
@@ -111,6 +112,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'edahab-api': { title: 'eDahab API', titleSo: 'eDahab API', headerBg: 'from-green-600 to-emerald-700' },
   'system-codes': { title: 'System Codes', titleSo: 'USSD Codes', headerBg: 'from-indigo-600 to-indigo-800' },
   apps: { title: 'Apps', titleSo: 'Apps', headerBg: 'from-green-600 to-green-800' },
+  'server-monitor': { title: 'Server Monitor', titleSo: 'Server Monitor', headerBg: 'from-slate-700 to-slate-900' },
   'somlink-manual': { title: 'Somlink Manual Send', titleSo: 'Somlink Dir Manual', headerBg: 'from-green-600 to-green-800' },
   'discovery-catalog': { title: 'Discovery Prices', titleSo: 'Qiimaha Baarista', headerBg: 'from-sky-600 to-sky-800' },
   ussd: { title: 'USSD Service', titleSo: 'USSD', headerBg: 'from-sky-600 to-sky-800' },
@@ -205,6 +207,7 @@ const SimpleAdminDetail = () => {
       case 'payment-settings': return <PaymentSettingsCustomView isSo={isSo} />;
       case 'system-codes': return <SystemCodesCustomView isSo={isSo} />;
       case 'apps': return <AppsView isSo={isSo} />;
+      case 'server-monitor': return <ServerMonitorView isSo={isSo} />;
       case 'somlink-manual': return <SomlinkManualView isSo={isSo} />;
       case 'ussd': return <UssdView isSo={isSo} />;
       case 'discovery-catalog': return <DiscoveryCatalogView isSo={isSo} />;
