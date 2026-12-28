@@ -25,7 +25,7 @@ as $$
     'db_started_at', pg_postmaster_start_time(),
     'top_tables', coalesce((
       select jsonb_agg(t order by t.size_bytes desc) from (
-        select relname as name,
+        select c.relname as name,
                pg_total_relation_size(c.oid) as size_bytes,
                coalesce(s.n_live_tup, 0) as rows_estimate
         from pg_class c

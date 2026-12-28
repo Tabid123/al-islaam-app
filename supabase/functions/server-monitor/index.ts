@@ -50,28 +50,22 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Caller must be a signed-in admin with manage_settings (or legacy
-    // full access / super_admin), matching the admin page permission.
+    // Caller must be a signed-in admin (public.is_admin()).
     const authHeader = req.headers.get('Authorization') || '';
     const { data: userData, error: userErr } = await admin.auth.getUser(
       authHeader.replace('Bearer ', ''),
     );
     if (userErr || !userData?.user) return json({ error: 'unauthorized' }, 401);
-    const uid = userData.user.id;
-    // NOTE: admin roles live in public.user_roles — there is no
-    // public.profiles table in Al-Islaam (live correction 2026-12-28).
-    const { data: roles, error: rolesErr } = await admin.from('user_roles').select('role').eq('user_id', uid);
-    if (rolesErr) return json({ error: `user_roles: ${rolesErr.message}` }, 500);
-    const roleList = (roles || []).map((r: any) => r.role);
-    if (!roleList.length) return json({ error: 'forbidden' }, 403);
-    if (!roleList.includes('super_admin')) {
-      const { data: perms } = await admin
-        .from('admin_permissions').select('permission_key').eq('user_id', uid);
-      const keys = (perms || []).map((p: any) => p.permission_key);
-      if (keys.length && !keys.includes('manage_settings')) {
-        return json({ error: 'forbidden' }, 403);
-      }
-    }
+    // Admin check via public.is_admin() as the caller (live correction
+    // 2026-12-28): a user client carrying the caller's JWT, so
+    // auth.uid() inside is_admin() is the signed-in admin.
+    const userClient = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: isAdmin, error: adminErr } = await userClient.rpc('is_admin');
+    if (adminErr) return json({ error: `is_admin: ${adminErr.message}` }, 500);
+    if (!isAdmin) return json({ error: 'forbidden' }, 403);
 
     if (cache && Date.now() - cache.at < 60_000) return json(cache.data);
 
