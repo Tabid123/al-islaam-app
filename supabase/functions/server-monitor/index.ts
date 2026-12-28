@@ -79,28 +79,57 @@ function pickMeter(catalog: any[], key: string): string {
     : undefined;
   return resolved ?? METER_FALLBACK[key] ?? key;
 }
-// The meter response is summary + buckets split by variant/breakdown;
-// extract a single total for the UI progress bars (summary first —
-// gauge meters like storage/MAU must not sum daily buckets).
-function meterTotal(raw: any): number | null {
-  const num = (v: any) => (v != null && !isNaN(Number(v)) ? Number(v) : null);
-  const fromSummary = (o: any): number | null => {
-    if (!o || typeof o !== 'object') return null;
-    for (const k of ['total', 'quantity', 'value', 'usage', 'bytes', 'count']) {
+// The meter response is summary + buckets split by variant/breakdown
+// (Alpha, JSON:API-style data.attributes likely). Extract one total
+// for the progress bars: summary first — gauge meters (storage/MAU)
+// must not sum buckets; counters sum buckets only as a fallback.
+// Variants/breakdown may be arrays OR objects keyed by name, and the
+// number may sit under total/quantity/value/amount/usage/bytes/count.
+function meterTotal(raw: any, key = ''): number | null {
+  const num = (v: any) => (v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : null);
+  const direct = (o: any): number | null => {
+    if (typeof o === 'number') return o;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    for (const k of ['total', 'quantity', 'value', 'amount', 'usage', 'bytes', 'count']) {
       const n = num(o[k]); if (n != null) return n;
-    }
-    if (Array.isArray(o.variants)) {
-      let sum = 0, seen = false;
-      for (const v of o.variants) { const n = fromSummary(v); if (n != null) { sum += n; seen = true; } }
-      if (seen) return sum;
     }
     return null;
   };
-  return fromSummary(raw?.summary) ?? fromSummary(raw?.data?.attributes?.summary)
-    ?? fromSummary(raw?.data?.summary) ?? fromSummary(raw?.attributes?.summary)
-    ?? fromSummary(raw);
+  const sumParts = (parts: any): number | null => {
+    const list = Array.isArray(parts) ? parts
+      : parts && typeof parts === 'object' ? Object.values(parts) : [];
+    let sum = 0, seen = false;
+    for (const p of list) {
+      const n = direct(p) ?? sumParts(p?.breakdown) ?? sumParts(p?.variants);
+      if (n != null) { sum += n; seen = true; }
+    }
+    return seen ? sum : null;
+  };
+  const fromSummary = (o: any): number | null =>
+    direct(o) ?? sumParts(o?.variants) ?? sumParts(o?.breakdown)
+    ?? (Array.isArray(o) ? sumParts(o) : null);
+  const attrs = raw?.data?.attributes ?? raw?.attributes ?? raw?.data ?? raw;
+  const summary = fromSummary(attrs?.summary) ?? fromSummary(raw?.summary);
+  if (summary != null) return summary;
+  const buckets = attrs?.buckets ?? raw?.buckets;
+  if (Array.isArray(buckets) && buckets.length) {
+    const vals = buckets.map((b: any) =>
+      direct(b) ?? sumParts(b?.variants) ?? sumParts(b?.breakdown)).filter((n: any) => n != null);
+    if (vals.length) {
+      // Gauge meters: latest bucket is cycle-to-date, summing double-counts.
+      return key === 'storage_size' || key === 'monthly_active_users'
+        ? vals[vals.length - 1]
+        : vals.reduce((a: number, b: number) => a + b, 0);
+    }
+  }
+  return direct(attrs) ?? direct(raw);
 }
-async function usageMeter(slug: string, meter: string, token: string) {
+const shapeKeys = (raw: any) => {
+  const attrs = raw?.data?.attributes ?? raw?.attributes ?? raw?.data ?? raw;
+  const keys = (o: any) => o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).slice(0, 12) : [];
+  return { top: keys(raw), attributes: keys(attrs), summary: keys(attrs?.summary) };
+};
+async function usageMeter(slug: string, meter: string, token: string, key = '') {
   const start = new Date(Date.now() - 30 * 864e5).toISOString();
   const end = new Date().toISOString();
   const q = `start_at=${encodeURIComponent(start)}&end_at=${encodeURIComponent(end)}`
@@ -108,10 +137,14 @@ async function usageMeter(slug: string, meter: string, token: string) {
   const raw = await management(
     `/v2/organizations/${encodeURIComponent(slug)}/usage/meters/${encodeURIComponent(meter)}?${q}`,
     token);
-  const total = meterTotal(raw);
+  const total = meterTotal(raw, key);
+  // No total: say so + show response keys, so the admin Faahfaahin
+  // section displays the real reason instead of "lama helin wali".
+  const diag = total != null ? { total }
+    : { error: `Meter ${meter}: jawaabtii waa timid laakiin tiro lama helin (parse)`, shape: shapeKeys(raw) };
   return (raw && typeof raw === 'object' && !Array.isArray(raw))
-    ? { ...raw, meter, ...(total != null ? { total } : {}) }
-    : { meter, data: raw, ...(total != null ? { total } : {}) };
+    ? { ...raw, meter, ...diag }
+    : { meter, data: raw, ...diag };
 }
 
 Deno.serve(async (req) => {
@@ -171,9 +204,9 @@ Deno.serve(async (req) => {
         try {
           const cat = await management('/v2/public/usage-meter-catalog', token);
           catalog = Array.isArray(cat?.data) ? cat.data : [];
-        } catch { /* fallback meter ids below */ }
+        } catch (e) { mgmt.catalog_error = String(e); }
         await Promise.all(Object.keys(METER_FALLBACK).map((key) =>
-          settle(key, usageMeter(orgSlug, pickMeter(catalog, key), token))));
+          settle(key, usageMeter(orgSlug, pickMeter(catalog, key), token, key))));
       }
       // Per-function invocations/errors (combined stats), capped list.
       const fns = Array.isArray(mgmt.functions) ? (mgmt.functions as any[]).slice(0, 20) : [];
