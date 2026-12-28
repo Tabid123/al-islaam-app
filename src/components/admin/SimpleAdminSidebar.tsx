@@ -76,6 +76,7 @@ const menuGroups: MenuItem[] = [
       { label: 'Featured', labelSo: 'Featured', icon: Star, path: '/simple-admin/featured' },
       { label: 'Bundling Rules', labelSo: 'Xirmooyin', icon: Layers, path: '/simple-admin/delivery-rules' },
       { label: 'System Codes', labelSo: 'USSD Codes', icon: Layers, path: '/simple-admin/system-codes' },
+      { label: 'SIM Cards', labelSo: 'SIM Cards', icon: CreditCard, path: '/simple-admin/sim-cards' },
     ],
   },
   {

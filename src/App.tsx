@@ -34,6 +34,9 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import SimpleAdminDashboard from "./pages/SimpleAdminDashboard";
 import SimpleAdminDetail from "./pages/SimpleAdminDetail";
+import SimCards from "./pages/SimCards";
+import SimCardRegistration from "./pages/SimCardRegistration";
+import SimCardConfirm from "./pages/SimCardConfirm";
 import { supabase } from "@/integrations/supabase/client";
 import { isAdminHost } from "@/lib/adminHost";
 import AdminInstallBanner from "@/components/AdminInstallBanner";
@@ -125,6 +128,9 @@ const AppContent = () => {
         <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
         <Route path="/scheduled-orders" element={<ProtectedRoute><ScheduledOrders /></ProtectedRoute>} />
         <Route path="/referral" element={<ProtectedRoute><Referral /></ProtectedRoute>} />
+        <Route path="/sim-cards" element={<ProtectedRoute><SimCards /></ProtectedRoute>} />
+        <Route path="/sim-cards/register" element={<ProtectedRoute><SimCardRegistration /></ProtectedRoute>} />
+        <Route path="/sim-cards/confirm" element={<ProtectedRoute><SimCardConfirm /></ProtectedRoute>} />
         <Route path="/admin/login" element={isAdminHost() ? <Navigate to="/" replace /> : <AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
          <Route path="/simple-admin" element={isAdminHost() ? <Navigate to="/" replace /> : <SimpleAdminDashboard />} />

@@ -33,6 +33,7 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
   'delivery-rules': 'manage_packages',
   'system-codes': 'manage_packages',
   'discovery-catalog': 'manage_packages',
+  'sim-cards': 'manage_packages',
 
   devices: 'manage_devices',
   'sms-logs': 'manage_devices',
