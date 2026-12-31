@@ -32,7 +32,7 @@ const AdminLogin = ({ onSuccess }: { onSuccess?: () => void } = {}) => {
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim().toLowerCase(),
         password,
       });
 
@@ -68,7 +68,9 @@ const AdminLogin = ({ onSuccess }: { onSuccess?: () => void } = {}) => {
     } catch (error: any) {
       toast({
         title: 'Khalad',
-        description: error.message || 'Wax khalad ah ayaa dhacay',
+        description: error.code === 'invalid_credentials' || error.message === 'Invalid login credentials'
+          ? 'Email-ka ama password-ka sax ma aha. Hubi cinwaanka email-ka iyo password-ka.'
+          : error.message || 'Wax khalad ah ayaa dhacay',
         variant: 'destructive',
       });
     } finally {
@@ -101,7 +103,7 @@ const AdminLogin = ({ onSuccess }: { onSuccess?: () => void } = {}) => {
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
-                id="email"
+                id="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
                 type="email"
                 placeholder="admin@example.com"
                 value={email}
@@ -112,7 +114,7 @@ const AdminLogin = ({ onSuccess }: { onSuccess?: () => void } = {}) => {
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
               <Input
-                id="password"
+                id="password" autoComplete="current-password"
                 type="password"
                 placeholder="••••••••"
                 value={password}
