@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
     if(!body || typeof body!=="object") return reply({error:"Invalid request"},400);
     if(!Array.isArray(body.user_ids)||body.user_ids.length>1000||body.user_ids.some((v:unknown)=>typeof v!=="string"||!uuid.test(v))) return reply({error:"Invalid user IDs"},400);
     const ids=[...new Set<string>(body.user_ids)];
-    if(!ids.length) return reply({users:[]});
+    if(!ids.length) return reply({users:[],admins:[]});
     const users=[];
     for(let i=0;i<ids.length;i+=50){
       const {data:targets,error}=await db.from("user_roles").select("user_id").in("user_id",ids.slice(i,i+50)).in("role",["admin","super_admin"]);
@@ -38,9 +38,9 @@ Deno.serve(async (req) => {
       for(const id of authorizedIds){
         const {data,error:readError}=await db.auth.admin.getUserById(id);
         if(readError || !data.user) continue;
-        const meta=data.user.user_metadata||{}; const full_name=[meta.full_name,meta.display_name,meta.name].find(v=>typeof v==="string"&&v.trim())?.trim()||""; users.push({id,email:data.user.email,full_name,display_name:full_name});
+        const meta=data.user.user_metadata||{}; const full_name=[meta.full_name,meta.display_name,meta.name].find(v=>typeof v==="string"&&v.trim())?.trim()||""; users.push({id,user_id:id,email:data.user.email,full_name,display_name:full_name});
       }
     }
-    return reply({users});
+    return reply({users,admins:users});
   }catch{ return reply({error:"Server request failed"},500); }
 });

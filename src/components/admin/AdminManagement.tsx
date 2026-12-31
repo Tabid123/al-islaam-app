@@ -108,12 +108,15 @@ export function AdminManagement() {
         body: { user_ids: adminUsers.map(a => a.user_id) },
       });
 
-      if (response.data?.users) {
+      // get-admin-details may return { users } or { admins } (older deployed
+      // version), each row keyed by id or user_id — accept every shape.
+      const details = response.data?.users || response.data?.admins || (Array.isArray(response.data) ? response.data : []);
+      if (details.length) {
         for (const admin of adminUsers) {
-          const userDetail = response.data.users.find((u: any) => u.id === admin.user_id);
+          const userDetail = details.find((u: any) => (u.id || u.user_id) === admin.user_id);
           if (userDetail) {
             admin.email = userDetail.email;
-            admin.full_name = userDetail.full_name || userDetail.display_name || admin.full_name;
+            admin.full_name = userDetail.full_name || userDetail.display_name || userDetail.name || admin.full_name;
           }
         }
       }
