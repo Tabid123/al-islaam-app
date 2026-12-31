@@ -15,7 +15,18 @@ import { toast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useAdminPermissions } from '@/hooks/useAdminPermissions';
-import { updateAdminUser } from '@/lib/admin-users.functions';
+
+// Edge functions return { error: "..." } with a non-2xx status; supabase-js
+// wraps that as "Edge Function returned a non-2xx status code". Read the
+// real message from the response body so the admin sees the actual reason
+// (e.g. email already registered).
+async function edgeErrorMessage(error: any): Promise<string> {
+  try {
+    const body = await error?.context?.json?.();
+    if (body?.error) return body.error;
+  } catch { /* fall through */ }
+  return error?.message || 'Khalad ayaa dhacay';
+}
 
 const PERMISSION_KEYS = [
   { key: 'manage_packages', label: 'Manage Packages', labelSo: 'Xirmooyinka Maaree' },
@@ -43,7 +54,8 @@ export function AdminManagement() {
   const { language } = useLanguage();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
-  const { isSuperAdmin } = useAdminPermissions();
+  const { isSuperAdmin, hasFullAccess } = useAdminPermissions();
+  const canEditAdmins = isSuperAdmin || hasFullAccess;
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
@@ -63,12 +75,20 @@ export function AdminManagement() {
       const { data: roles, error } = await supabase
         .from('user_roles')
         .select('*')
-        .eq('role', 'admin');
+        .in('role', ['admin', 'super_admin'])
+        .order('created_at', { ascending: true });
       if (error) throw error;
+
+      // One row per person; super_admin wins if a user holds both roles.
+      const byUser = new Map<string, any>();
+      for (const role of roles || []) {
+        const existing = byUser.get(role.user_id);
+        if (!existing || role.role === 'super_admin') byUser.set(role.user_id, role);
+      }
 
       // Get admin emails and names via edge function
       const adminUsers: AdminUser[] = [];
-      for (const role of roles || []) {
+      for (const role of byUser.values()) {
         const { data: perms } = await supabase
           .from('admin_permissions')
           .select('permission_key')
@@ -107,7 +127,7 @@ export function AdminManagement() {
         body: { email, password, full_name, permissions },
       });
 
-      if (response.error) throw new Error(response.error.message);
+      if (response.error) throw new Error(await edgeErrorMessage(response.error));
       if (response.data?.error) throw new Error(response.data.error);
       return response.data;
     },
@@ -173,7 +193,10 @@ export function AdminManagement() {
 
   const saveProfile = useMutation({
     mutationFn: async (payload: { user_id: string; full_name?: string; email?: string; password?: string }) => {
-      return await updateAdminUser({ data: payload });
+      const response = await supabase.functions.invoke('update-admin-user', { body: payload });
+      if (response.error) throw new Error(await edgeErrorMessage(response.error));
+      if (response.data?.error) throw new Error(response.data.error);
+      return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
@@ -222,7 +245,7 @@ export function AdminManagement() {
             <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>
           ) : isMobile ? (
             <div className="space-y-3">
-              {admins?.map((admin, idx) => (
+              {admins?.map((admin) => (
                 <div key={admin.user_id} className="rounded-lg border p-3 space-y-2">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                     <div className="flex min-w-0 items-center gap-2">
@@ -230,7 +253,7 @@ export function AdminManagement() {
                         <User className="h-4 w-4 text-primary" />
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate font-medium">{admin.full_name || admin.user_id.slice(0, 8) + '…'}</div>
+                        <div className="truncate font-medium">{admin.full_name || admin.email || '—'}</div>
                         <div className="truncate text-xs text-muted-foreground">{admin.email || '-'}</div>
                       </div>
                     </div>
@@ -238,12 +261,12 @@ export function AdminManagement() {
                       <Button variant="ghost" size="sm" onClick={() => openEditPermissions(admin)}>
                         <Shield className="h-4 w-4" />
                       </Button>
-                      {isSuperAdmin && (
+                      {canEditAdmins && (
                         <Button variant="ghost" size="sm" onClick={() => openEditProfile(admin)}>
                           <Pencil className="h-4 w-4" />
                         </Button>
                       )}
-                      {isSuperAdmin && idx !== 0 && (
+                      {canEditAdmins && admin.role !== 'super_admin' && (
                         <Button variant="ghost" size="sm" className="text-destructive" onClick={() => removeAdmin.mutate(admin.user_id)}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -251,7 +274,7 @@ export function AdminManagement() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    {idx === 0 && <Badge className="bg-amber-500/20 text-amber-700 text-[10px]">Super Admin</Badge>}
+                    {admin.role === 'super_admin' && <Badge className="bg-amber-500/20 text-amber-700 text-[10px]">Super Admin</Badge>}
                     {admin.permissions.length === 0 ? (
                       <Badge variant="outline" className="text-xs">
                         {language === 'so' ? 'Dhamaan (Full)' : 'Full Access'}
@@ -280,7 +303,7 @@ export function AdminManagement() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {admins?.map((admin, idx) => (
+                {admins?.map((admin) => (
                   <TableRow key={admin.user_id}>
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-2">
@@ -288,8 +311,8 @@ export function AdminManagement() {
                           <User className="h-4 w-4 text-primary" />
                         </div>
                         <div>
-                          <div className="font-medium">{admin.full_name || admin.user_id.slice(0, 8) + '...'}</div>
-                          {idx === 0 && <Badge className="bg-amber-500/20 text-amber-700 text-[10px]">Super Admin</Badge>}
+                          <div className="font-medium">{admin.full_name || admin.email || '—'}</div>
+                          {admin.role === 'super_admin' && <Badge className="bg-amber-500/20 text-amber-700 text-[10px]">Super Admin</Badge>}
                         </div>
                       </div>
                     </TableCell>
@@ -320,12 +343,12 @@ export function AdminManagement() {
                         <Button variant="ghost" size="sm" onClick={() => openEditPermissions(admin)}>
                           <Shield className="h-4 w-4" />
                         </Button>
-                        {isSuperAdmin && (
+                        {canEditAdmins && (
                           <Button variant="ghost" size="sm" onClick={() => openEditProfile(admin)}>
                             <Pencil className="h-4 w-4" />
                           </Button>
                         )}
-                        {isSuperAdmin && idx !== 0 && (
+                        {canEditAdmins && admin.role !== 'super_admin' && (
                           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => removeAdmin.mutate(admin.user_id)}>
                             <Trash2 className="h-4 w-4" />
                           </Button>
