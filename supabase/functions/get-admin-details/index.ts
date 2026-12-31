@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
       for(const id of authorizedIds){
         const {data,error:readError}=await db.auth.admin.getUserById(id);
         if(readError || !data.user) continue;
-        users.push({id,email:data.user.email,full_name:data.user.user_metadata?.full_name||""});
+        const meta=data.user.user_metadata||{}; const full_name=[meta.full_name,meta.display_name,meta.name].find(v=>typeof v==="string"&&v.trim())?.trim()||""; users.push({id,email:data.user.email,full_name,display_name:full_name});
       }
     }
     return reply({users});

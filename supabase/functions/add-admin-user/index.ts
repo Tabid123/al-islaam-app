@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||password.length<6||password.length>256||!full_name||full_name.length>200||!Array.isArray(body.permissions)||body.permissions.some((x:unknown)=>typeof x!=="string"||!allowed.includes(x))) return reply({error:"Invalid admin details or permissions"},400);
     const permissions=[...new Set<string>(body.permissions)];
     if(!full && (permissions.length===0 || permissions.some(x=>!own.has(x)))) return reply({error:"Cannot grant permissions you do not have"},403);
-    const {data:created,error:createError}=await db.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name}});
+    const {data:created,error:createError}=await db.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name,display_name:full_name}});
     if(createError || !created.user) return reply({error:createError?.message||"Could not create admin"},400);
     const id=created.user.id;
     // Save explicit permissions first; never expose a temporary full-access admin.

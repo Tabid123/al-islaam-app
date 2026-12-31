@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
     if(password) attrs.password=password;
     if(full_name){
       const {data:existing}=await db.auth.admin.getUserById(user_id);
-      attrs.user_metadata={...(existing?.user?.user_metadata||{}),full_name};
+      attrs.user_metadata={...(existing?.user?.user_metadata||{}),full_name,display_name:full_name};
     }
     if(!Object.keys(attrs).length) return reply({success:true});
     const {error}=await db.auth.admin.updateUserById(user_id,attrs);
