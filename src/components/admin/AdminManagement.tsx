@@ -28,6 +28,9 @@ async function edgeErrorMessage(error: any): Promise<string> {
   return error?.message || 'Khalad ayaa dhacay';
 }
 
+const validAdminEmail = (value: string) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) && !/@alislaam\.pp$/i.test(value.trim());
+
 const PERMISSION_KEYS = [
   { key: 'manage_packages', label: 'Manage Packages', labelSo: 'Xirmooyinka Maaree' },
   { key: 'manage_providers', label: 'Manage Providers', labelSo: 'Shirkadaha Maaree' },
@@ -179,7 +182,9 @@ export function AdminManagement() {
       const { data, error } = await supabase.rpc('admin_remove_admin' as any, { p_user_id: userId });
       if (error) throw error;
       const res: any = data;
-      if (!res?.success) throw new Error(res?.message || 'Delete failed');
+      if (res !== true && res?.success !== true) {
+        throw new Error(res?.message || (language === 'so' ? 'Fasaxa admin-ka lama saarin' : 'Could not remove admin access'));
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
@@ -189,6 +194,13 @@ export function AdminManagement() {
       toast({ title: language === 'so' ? 'Khalad' : 'Error', description: err.message, variant: 'destructive' });
     },
   });
+
+  const confirmRemoval = (admin: AdminUser) => {
+    const label = admin.email || admin.full_name || admin.user_id;
+    if (window.confirm(language === 'so' ? 'Ma ka saaraysaa ' + label + ' fasaxa admin-ka?' : 'Remove admin access for ' + label + '?')) {
+      removeAdmin.mutate(admin.user_id);
+    }
+  };
 
   const openEditPermissions = (admin: AdminUser) => {
     setEditingUser(admin);
@@ -258,7 +270,7 @@ export function AdminManagement() {
                       </div>
                       <div className="min-w-0">
                         <div className="truncate font-medium">{admin.full_name || admin.email || '—'}</div>
-                        <div className="truncate text-xs text-muted-foreground">{admin.email || '-'}</div>
+                        <div className="break-all text-xs text-muted-foreground">{admin.email || '-'}</div>
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -271,7 +283,7 @@ export function AdminManagement() {
                         </Button>
                       )}
                       {canEditAdmins && admin.role !== 'super_admin' && (
-                        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => removeAdmin.mutate(admin.user_id)}>
+                        <Button variant="ghost" size="sm" className="text-destructive" disabled={removeAdmin.isPending} onClick={() => confirmRemoval(admin)}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
@@ -353,7 +365,7 @@ export function AdminManagement() {
                           </Button>
                         )}
                         {canEditAdmins && admin.role !== 'super_admin' && (
-                          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => removeAdmin.mutate(admin.user_id)}>
+                          <Button variant="ghost" size="sm" className="text-destructive" disabled={removeAdmin.isPending} onClick={() => confirmRemoval(admin)}>
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         )}
@@ -395,14 +407,14 @@ export function AdminManagement() {
               </Label>
               <Input
                 type="email"
-                placeholder="admin@alislaam.com"
+                placeholder="admin@alislaam.app"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                className={inviteEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail) ? 'border-destructive' : ''}
+                className={inviteEmail && !validAdminEmail(inviteEmail) ? 'border-destructive' : ''}
               />
-              {inviteEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail) && (
+              {inviteEmail && !validAdminEmail(inviteEmail) && (
                 <p className="text-xs text-destructive">
-                  {language === 'so' ? 'Fadlan email sax ah geli (tusaale: admin@alislaam.com)' : 'Please enter a valid email (e.g., admin@alislaam.com)'}
+                  {language === 'so' ? 'Fadlan email sax ah geli (tusaale: admin@alislaam.app)' : 'Please enter a valid email (e.g., admin@alislaam.app)'}
                 </p>
               )}
             </div>
@@ -454,8 +466,8 @@ export function AdminManagement() {
               {language === 'so' ? 'Ka noqo' : 'Cancel'}
             </Button>
             <Button 
-              onClick={() => inviteAdmin.mutate({ email: inviteEmail, password: invitePassword, full_name: inviteFullName, permissions: invitePermissions })}
-              disabled={!inviteEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail) || !invitePassword || invitePassword.length < 6 || !inviteFullName || inviteAdmin.isPending}
+              onClick={() => inviteAdmin.mutate({ email: inviteEmail.trim().toLowerCase(), password: invitePassword, full_name: inviteFullName, permissions: invitePermissions })}
+              disabled={!inviteEmail || !validAdminEmail(inviteEmail) || !invitePassword || invitePassword.length < 6 || !inviteFullName || inviteAdmin.isPending}
             >
               {inviteAdmin.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               {language === 'so' ? 'Ku Dar' : 'Add Admin'}
@@ -513,6 +525,9 @@ export function AdminManagement() {
             <div className="space-y-2">
               <Label className="flex items-center gap-2"><Mail className="h-4 w-4" />Email</Label>
               <Input type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} />
+              {profileEmail && !validAdminEmail(profileEmail) && (
+                <p className="text-xs text-destructive">{language === 'so' ? 'Hubi email-ka, tusaale admin@alislaam.app' : 'Check the email, e.g. admin@alislaam.app'}</p>
+              )}
             </div>
             <div className="space-y-2">
               <Label className="flex items-center gap-2"><Lock className="h-4 w-4" />{language === 'so' ? 'Password cusub (ikhtiyaari)' : 'New password (optional)'}</Label>
@@ -529,7 +544,7 @@ export function AdminManagement() {
               {language === 'so' ? 'Ka noqo' : 'Cancel'}
             </Button>
             <Button
-              disabled={saveProfile.isPending || (!!profilePassword && profilePassword.length < 6)}
+              disabled={saveProfile.isPending || (!!profileEmail && !validAdminEmail(profileEmail)) || (!!profilePassword && profilePassword.length < 6)}
               onClick={() => editingProfile && saveProfile.mutate({
                 user_id: editingProfile.user_id,
                 full_name: profileName.trim() || undefined,
