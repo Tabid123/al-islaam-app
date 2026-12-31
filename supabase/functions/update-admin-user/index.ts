@@ -27,23 +27,33 @@ Deno.serve(async (req) => {
     const full=superAdmin || own.size===0;
     if(!full && !own.has("manage_admins")) return reply({error:"Only super admin can edit admins"},403);
     const body=await req.json().catch(()=>null);
-    if(!body || typeof body!=="object" || typeof body.user_id!=="string" || !uuid.test(body.user_id)) return reply({error:"Invalid admin"},400);
-    const full_name=typeof body.full_name==="string"?body.full_name.trim():"";
+    if(!body || typeof body!=="object") return reply({error:"Invalid admin"},400);
+    // Edit payload from AdminManagement saveProfile:
+    // { user_id, full_name?, email?, password? } — no permissions field.
+    // Permissions are saved separately (admin_permissions table), so they
+    // must never be required here; requiring them (add-admin-user's rule)
+    // made every Kaydi fail with "Invalid admin details or permissions".
+    // Accept the alias spellings too so a UI/edge rename cannot break edit.
+    const user_id=[body.user_id,body.userId,body.id].find(v=>typeof v==="string")||"";
+    if(!uuid.test(user_id)) return reply({error:"Invalid admin"},400);
+    const full_name=([body.full_name,body.fullName,body.name].find(v=>typeof v==="string")||"").trim();
     const email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
-    const password=typeof body.password==="string"?body.password:"";
-    if((email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || (password && (password.length<6||password.length>256)) || full_name.length>200) return reply({error:"Invalid admin details"},400);
+    const password=[body.password,body.new_password].find(v=>typeof v==="string")||"";
+    if(email && (email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return reply({error:"Email-ku sax ma aha"},400);
+    if(password && (password.length<6||password.length>256)) return reply({error:"Password-ku waa inuu ugu yaraan 6 xaraf noqdaa"},400);
+    if(full_name.length>200) return reply({error:"Magacu aad buu u dheer yahay"},400);
     // Target must be an existing admin/super_admin.
-    const {data:targetRoles}=await db.from("user_roles").select("role").eq("user_id",body.user_id).in("role",["admin","super_admin"]);
+    const {data:targetRoles}=await db.from("user_roles").select("role").eq("user_id",user_id).in("role",["admin","super_admin"]);
     if(!targetRoles?.length) return reply({error:"Admin lama helin"},404);
     const attrs: Record<string, unknown> = {};
     if(email) attrs.email=email;
     if(password) attrs.password=password;
     if(full_name){
-      const {data:existing}=await db.auth.admin.getUserById(body.user_id);
+      const {data:existing}=await db.auth.admin.getUserById(user_id);
       attrs.user_metadata={...(existing?.user?.user_metadata||{}),full_name};
     }
     if(!Object.keys(attrs).length) return reply({success:true});
-    const {error}=await db.auth.admin.updateUserById(body.user_id,attrs);
+    const {error}=await db.auth.admin.updateUserById(user_id,attrs);
     if(error) return reply({error:error.message},400);
     return reply({success:true});
   }catch{ return reply({error:"Server request failed"},500); }
