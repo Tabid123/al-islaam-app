@@ -48,6 +48,7 @@ interface AdminUser {
   permissions: string[];
   email?: string;
   full_name?: string;
+  display_name?: string;
 }
 
 export function AdminManagement() {
@@ -112,7 +113,7 @@ export function AdminManagement() {
           const userDetail = response.data.users.find((u: any) => u.id === admin.user_id);
           if (userDetail) {
             admin.email = userDetail.email;
-            admin.full_name = userDetail.full_name;
+            admin.full_name = userDetail.full_name || userDetail.display_name || admin.full_name;
           }
         }
       }
