@@ -116,20 +116,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "Al-islaam Data —Ka iibso Internet raqiis ah." },
       { property: "og:description", content: "Buy mobile data packages for Hormuud, Somtel, Somlink, Somnet and Amtel in Somalia. Fast, reliable top-ups with instant delivery." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
       { name: "twitter:title", content: "Al-islaam Data —Ka iibso Internet raqiis ah." },
       { name: "twitter:description", content: "Buy mobile data packages for Hormuud, Somtel, Somlink, Somnet and Amtel in Somalia. Fast, reliable top-ups with instant delivery." },
-      { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/b9457fe4-88dc-45f8-be83-5c84b2909550" },
-      { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/b9457fe4-88dc-45f8-be83-5c84b2909550" },
+      { property: "og:image", content: "https://alislaam.app/images/al-islaam-logo.png?v=al-islaam-4" },
+      { name: "twitter:image", content: "https://alislaam.app/images/al-islaam-logo.png?v=al-islaam-4" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.png?v=al-islaam-3", type: "image/png" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=al-islaam-3", sizes: "180x180" },
-      { rel: "manifest", href: "/manifest.json?v=al-islaam-3" },
+      { rel: "icon", href: "/favicon.png?v=al-islaam-4", type: "image/png" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=al-islaam-4", sizes: "180x180" },
+      { rel: "manifest", href: "/manifest.json?v=al-islaam-4" },
     ],
   }),
   shellComponent: RootShell,
@@ -159,7 +159,7 @@ const CHUNK_RECOVERY_SCRIPT = `(function(){
 const ADMIN_PWA_SCRIPT = `(function(){
   var h=location.hostname;
   if(h!=='admin.alislaam.app'&&h.indexOf('admin.')!==0)return;
-  var l=document.querySelector('link[rel=manifest]');if(!l){l=document.createElement('link');l.rel='manifest';document.head.appendChild(l);}l.href='/admin-manifest.json?v=al-islaam-3';
+  var l=document.querySelector('link[rel=manifest]');if(!l){l=document.createElement('link');l.rel='manifest';document.head.appendChild(l);}l.href='/admin-manifest.json?v=al-islaam-4';
   [['apple-mobile-web-app-capable','yes'],['mobile-web-app-capable','yes'],['apple-mobile-web-app-title','Al-Islaam Admin'],['apple-mobile-web-app-status-bar-style','black-translucent'],['theme-color','#0f172a']].forEach(function(p){var m=document.createElement('meta');m.name=p[0];m.content=p[1];document.head.appendChild(m);});
   document.title='Al-Islaam Admin';
   window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__adminInstallPrompt=e;});
