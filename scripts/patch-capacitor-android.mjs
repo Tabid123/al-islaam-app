@@ -31,6 +31,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayOutputStream;
@@ -66,6 +70,10 @@ public class MainActivity extends BridgeActivity {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
     private volatile Boolean lastOnline = null;
+    private ImageView splashOverlay = null;
+    private boolean splashDismissed = false;
+    private boolean onlineAtStart = false;
+    private long splashStartMs = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,6 +86,26 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = bridge.getWebView();
         webView.setBackgroundColor(Color.parseColor("#008000"));
+        onlineAtStart = isValidatedOnline();
+        // SEAMLESS NATIVE SPLASH HELD UNTIL FIRST REAL PAINT:
+        // Root cause of the white flash in Saabir's video: Capacitor
+        // launchShowDuration=0 dismissed the native splash before the
+        // WebView painted anything, and the live page body is white until
+        // its JS runs. This overlay is the SAME green splash image, added
+        // in onCreate before any page load, and removed only after the
+        // page itself has painted: online -> web splash (or home),
+        // offline -> home directly (web splash is skipped by injection).
+        // The user sees ONE continuous native splash, never white.
+        splashOverlay = new ImageView(this);
+        splashOverlay.setBackgroundColor(Color.parseColor("#008000"));
+        int splashRes = getResources().getIdentifier("splash", "drawable", getPackageName());
+        if (splashRes != 0) splashOverlay.setImageResource(splashRes);
+        splashOverlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        splashOverlay.setLayoutParams(new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ((ViewGroup) findViewById(android.R.id.content)).addView(splashOverlay);
+        splashStartMs = System.currentTimeMillis();
+        watchForFirstPaint(webView);
         // Native splash -> web splash -> home ONLY. No shell/bridge page
         // (capacitor.config server.url loads the live site directly), no
         // invisible WebView, no green/white blank splash in between.
@@ -105,7 +133,7 @@ public class MainActivity extends BridgeActivity {
                     String url = request.getUrl().toString();
                     if (!url.startsWith("https://alislaam.app/")) return null;
                     if (!request.isForMainFrame() && !isStaticAsset(url)) return null;
-                    WebResourceResponse cached = serveOffline(url, request.isForMainFrame());
+                    WebResourceResponse cached = request.isForMainFrame() ? serveMainFrame(url) : serveOffline(url, false);
                     if (cached != null) return cached;
                 } catch (Exception ignored) {}
                 return null;
@@ -221,6 +249,99 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
     }
 
+
+    // Poll the page (80ms) until it has really painted, then drop the
+    // native overlay on the next animation frame. Online: web splash or
+    // home ends the native splash (native -> web splash -> home).
+    // Offline: ONLY home ends it (native -> home, no web splash).
+    // Hard cap 6s so the overlay can never stick.
+    private void watchForFirstPaint(final WebView view) {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (splashDismissed) return;
+            if (System.currentTimeMillis() - splashStartMs > 6000) { dismissSplash(view); return; }
+            String js = "(function(){"
+                + "var spin=document.querySelector('.animate-spin');"
+                + "var img=document.querySelector('img[alt=\"Al-islaam Data\"]');"
+                + "if(spin&&img)return 'websplash';"
+                + "if(document.querySelector('header')||document.querySelector('input')||document.querySelector('div.fixed.bottom-0'))return 'home';"
+                + "return '';})()";
+            view.evaluateJavascript(js, value -> {
+                if (splashDismissed) return;
+                String state = value == null ? "" : value.replace("\"", "");
+                boolean ready = "home".equals(state)
+                    || ("websplash".equals(state) && onlineAtStart);
+                if (ready) dismissSplash(view);
+                else handler.postDelayed(tick[0], 80);
+            });
+        };
+        handler.postDelayed(tick[0], 80);
+    }
+
+    private void dismissSplash(final WebView view) {
+        if (splashDismissed) return;
+        splashDismissed = true;
+        // Remove after the next frame so the painted page is already on
+        // screen underneath - no white gap between splash and page.
+        view.postOnAnimation(() -> {
+            if (splashOverlay != null && splashOverlay.getParent() != null) {
+                ((ViewGroup) splashOverlay.getParent()).removeView(splashOverlay);
+            }
+            splashOverlay = null;
+        });
+    }
+
+    // Main frame from cache/seed, with a head injection BEFORE any page JS:
+    // 1) green html/body background (page can never paint white),
+    // 2) native connectivity truth for the web app,
+    // 3) OFFLINE: appInitialized=true skips the web splash entirely
+    //    (native splash -> home), killing its 2s/4s/8s timers,
+    // 4) ONLINE: those exact splash timers are capped (2000->450,
+    //    4000->900, 8000->2500, first occurrence each) so the web splash
+    //    is brief instead of a 2.25s spinner wait.
+    private WebResourceResponse serveMainFrame(String url) {
+        try {
+            byte[] bytes = null;
+            File cached = new File(new File(getFilesDir(), "offline-cache"), cacheKey(url));
+            if (cached.exists() && cached.length() > 0) {
+                bytes = java.nio.file.Files.readAllBytes(cached.toPath());
+            } else {
+                String[] seed = seedIndex().get(url);
+                if (seed == null) seed = seedIndex().get(LIVE_URL);
+                if (seed != null) {
+                    InputStream in = getAssets().open("offline-seed/" + seed[0]);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close();
+                    bytes = out.toByteArray();
+                }
+            }
+            if (bytes == null) return null;
+            String html = new String(bytes, StandardCharsets.UTF_8);
+            boolean online = isValidatedOnline() && !forceOffline;
+            String inject = "<style>html,body{background:#008000}</style><script>"
+                + "window.__AL_ISLAAM_ONLINE__=" + online + ";"
+                + "try{sessionStorage.setItem('connectivity_status','" + online + "');}catch(e){}";
+            if (!online) {
+                inject += "try{sessionStorage.setItem('appInitialized','true');}catch(e){}";
+            } else {
+                inject += "(function(){var orig=window.setTimeout;var capped={};"
+                    + "var caps={'2000':450,'4000':900,'8000':2500};"
+                    + "window.setTimeout=function(fn,ms){"
+                    + "if(caps[ms]&&!capped[ms]){capped[ms]=1;ms=caps[ms];}"
+                    + "return orig(fn,ms);};})();";
+            }
+            inject += "</script>";
+            int headEnd = html.indexOf(">", html.toLowerCase().indexOf("<head"));
+            if (headEnd > 0) html = html.substring(0, headEnd + 1) + inject + html.substring(headEnd + 1);
+            else html = inject + html;
+            return new WebResourceResponse("text/html", "UTF-8",
+                new java.io.ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ignored) {}
+        return null;
+    }
 
     private boolean isStaticAsset(String url) {
         String u = url.split("\\\\?")[0].toLowerCase();
@@ -867,6 +988,20 @@ console.log('FCM notifications wired (icon=Al-Islaam logo, channel=al_islaam_def
       } catch {}
     }
     for (const u of urls) await grab(u);
+    // Images referenced only from JS (e.g. splash/home logo) are not in the
+    // HTML; scan cached JS text for /images/... paths so offline home is
+    // complete, and always seed the logo.
+    await grab('https://alislaam.app/images/al-islaam-logo.png');
+    try {
+      const { readFileSync: rfs } = await import('node:fs');
+      const extra = new Set();
+      for (const [u, e] of Object.entries(index)) {
+        if (!/\.js(\?|$)/.test(u)) continue;
+        const txt = rfs(join(seedDir, e.f), 'utf8');
+        for (const m of txt.matchAll(/\/images\/[A-Za-z0-9._/-]+\.(?:png|jpg|jpeg|webp|svg)/g)) extra.add('https://alislaam.app' + m[0]);
+      }
+      for (const u of [...extra].slice(0, 40)) if (!index[u]) await grab(u);
+    } catch (e) { console.log('seed image scan skip', e.message); }
     console.log('offline seed files:', Object.keys(index).length);
   } else {
     console.log('WARNING offline seed: live site unreachable at build time');
