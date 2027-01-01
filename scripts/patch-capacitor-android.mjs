@@ -39,11 +39,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#006f00"));
-        getWindow().setNavigationBarColor(Color.parseColor("#006f00"));
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.parseColor("#008000")));
+        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#008000"));
+        getWindow().setStatusBarColor(Color.parseColor("#008000"));
+        getWindow().setNavigationBarColor(Color.parseColor("#008000"));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         WebView webView = bridge.getWebView();
+        webView.setBackgroundColor(Color.parseColor("#008000"));
         WebSettings settings = webView.getSettings();
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -62,7 +65,9 @@ public class MainActivity extends BridgeActivity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) { injectGreen(view); }
             public void onPageFinished(WebView view, String url) {
+                injectGreen(view);
                 if (url != null && url.startsWith("https://alislaam.app")) {
                     fallbackShown = false;
                 }
@@ -79,6 +84,11 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+    private void injectGreen(WebView view) {
+        String css = "header{background:#008000!important;color:#fff!important}header *{color:#fff!important}div.fixed.bottom-0>div{background:#008000!important;border-color:#008000!important}div.fixed.bottom-0 *{color:#fff!important;stroke:#fff!important}";
+        String js = "(function(){var id='al-islaam-green';if(document.getElementById(id))return;var st=document.createElement('style');st.id=id;st.textContent='" + css + "';(document.head||document.documentElement).appendChild(st);var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#008000');})()";
+        view.evaluateJavascript(js, null);
     }
 }
 `;
@@ -142,7 +152,7 @@ function decodeAsset(name, dest) {
 }
 // New Al-Islaam logo (512x512) replaces old icon before CI icon generation
 decodeAsset('icon-512.png', 'public/icon-512.png');
-// Green native splash (white logo on #006f00) for all densities
+// Green native splash (white logo on #008000) for all densities
 // Lighten: ONE optimized splash (720x1280 palette PNG ~10KB) instead of
 // 11 copies of a 65KB PNG (~720KB). Android scales it per density.
 decodeAsset('splash.png', 'android/app/src/main/res/drawable/splash.png');
@@ -150,15 +160,38 @@ import { rmSync } from 'node:fs';
 for (const d of ['drawable-port-mdpi', 'drawable-port-hdpi', 'drawable-port-xhdpi', 'drawable-port-xxhdpi', 'drawable-port-xxxhdpi', 'drawable-land-mdpi', 'drawable-land-hdpi', 'drawable-land-xhdpi', 'drawable-land-xxhdpi', 'drawable-land-xxxhdpi']) {
   rmSync(join(root, `android/app/src/main/res/${d}/splash.png`), { force: true });
 }
-// Green status bar / navigation bar / window background (header area)
-for (const f of ['android/app/src/main/res/values/styles.xml', 'android/app/src/main/res/values/themes.xml']) {
-  if (!ex(join(root, f))) continue;
-  let s = rf(join(root, f), 'utf8');
-  const items = '<item name="android:statusBarColor">#006f00</item><item name="android:navigationBarColor">#006f00</item><item name="android:windowBackground">#006f00</item><item name="android:windowLightStatusBar">false</item>';
-  if (!s.includes('android:statusBarColor')) s = s.replace(/<style name="AppTheme[^"]*"[^>]*>/, (m) => m + items);
-  else s = s.replace(/#[0-9a-fA-F]{6}(?=<\/item>)/g, '#006f00');
-  wf(join(root, f), s); console.log('green bars', f);
+// Green everywhere: ALL themes (incl. launch + night + Android 12 splash)
+// Only two splashes: Android native (green+icon) then web splash. No white/black.
+import { readdirSync } from 'node:fs';
+const resDir = join(root, 'android/app/src/main/res');
+for (const d of readdirSync(resDir)) {
+  if (d.startsWith('drawable') && d !== 'drawable') rmSync(join(resDir, d, 'splash.png'), { force: true });
+  if (!d.startsWith('values')) continue;
+  for (const fn of ['styles.xml','themes.xml']) {
+    const f = join(resDir, d, fn);
+    if (!ex(f)) continue;
+    let t = rf(f, 'utf8');
+    t = t.replace(/<item name="android:(statusBarColor|navigationBarColor|windowBackground|windowSplashScreenBackground)">[^<]*<\/item>/g, '');
+    const items = '<item name="android:statusBarColor">#008000</item><item name="android:navigationBarColor">#008000</item><item name="android:windowBackground">#008000</item><item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item>';
+    t = t.replace(/(<style name="AppTheme[^"]*"[^>]*>)/g, '$1' + items);
+    wf(f, t); console.log('green theme', d, fn);
+  }
 }
+// Android 12+ system splash: green background + app icon (same as native)
+mk(join(resDir, 'values-v31'), { recursive: true });
+wf(join(resDir, 'values-v31/styles.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">
+        <item name="android:windowBackground">#008000</item>
+        <item name="android:statusBarColor">#008000</item>
+        <item name="android:navigationBarColor">#008000</item>
+        <item name="android:windowSplashScreenBackground">#008000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>
+`);
+console.log('values-v31 green splash written');
 // Lighten: drop unused Keyboard plugin from native build
 for (const f of ['android/capacitor.settings.gradle', 'android/app/build.gradle', 'android/app/capacitor.build.gradle']) {
   if (!ex(join(root, f))) continue;
