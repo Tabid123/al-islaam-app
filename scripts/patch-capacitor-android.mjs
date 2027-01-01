@@ -231,7 +231,7 @@ public class MainActivity extends BridgeActivity {
             + "return (t.length>0||kids>5)?'1':'0';}catch(e){return '0';}})()";
         view.evaluateJavascript(js, value -> {
             if (contentShown) return;
-            if ("\"1\"".equals(value) || attempt >= 40) {
+            if ("\\"1\\"".equals(value) || attempt >= 40) {
                 contentShown = true;
                 view.setVisibility(View.VISIBLE);
             } else {
@@ -250,7 +250,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private String mimeFor(String url, String fallback) {
-        String u = url.split("\\?")[0].toLowerCase();
+        String u = url.split("\\\\?")[0].toLowerCase();
         if (u.endsWith(".js") || u.endsWith(".mjs")) return "application/javascript";
         if (u.endsWith(".css")) return "text/css";
         if (u.endsWith(".html") || u.endsWith("/")) return "text/html";
