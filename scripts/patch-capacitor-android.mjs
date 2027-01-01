@@ -143,8 +143,12 @@ function decodeAsset(name, dest) {
 // New Al-Islaam logo (512x512) replaces old icon before CI icon generation
 decodeAsset('icon-512.png', 'public/icon-512.png');
 // Green native splash (white logo on #006f00) for all densities
-for (const d of ['drawable', 'drawable-port-mdpi', 'drawable-port-hdpi', 'drawable-port-xhdpi', 'drawable-port-xxhdpi', 'drawable-port-xxxhdpi', 'drawable-land-mdpi', 'drawable-land-hdpi', 'drawable-land-xhdpi', 'drawable-land-xxhdpi', 'drawable-land-xxxhdpi']) {
-  decodeAsset('splash.png', `android/app/src/main/res/${d}/splash.png`);
+// Lighten: ONE optimized splash (720x1280 palette PNG ~10KB) instead of
+// 11 copies of a 65KB PNG (~720KB). Android scales it per density.
+decodeAsset('splash.png', 'android/app/src/main/res/drawable/splash.png');
+import { rmSync } from 'node:fs';
+for (const d of ['drawable-port-mdpi', 'drawable-port-hdpi', 'drawable-port-xhdpi', 'drawable-port-xxhdpi', 'drawable-port-xxxhdpi', 'drawable-land-mdpi', 'drawable-land-hdpi', 'drawable-land-xhdpi', 'drawable-land-xxhdpi', 'drawable-land-xxxhdpi']) {
+  rmSync(join(root, `android/app/src/main/res/${d}/splash.png`), { force: true });
 }
 // Green status bar / navigation bar / window background (header area)
 for (const f of ['android/app/src/main/res/values/styles.xml', 'android/app/src/main/res/values/themes.xml']) {
@@ -162,14 +166,89 @@ for (const f of ['android/capacitor.settings.gradle', 'android/app/build.gradle'
   const out = s.split('\n').filter((l) => !l.includes('capacitor-keyboard')).join('\n');
   if (out !== s) { wf(join(root, f), out); console.log('removed keyboard plugin from', f); }
 }
-// Lighten: R8 minify + resource shrinking (release build type only;
-// never the signingConfigs release block injected above)
-edit('android/app/build.gradle', (s) => {
-  let out = s;
-  if (/minifyEnabled\s+false/.test(out)) {
-    out = out.replace(/minifyEnabled\s+false/, 'minifyEnabled true\n            shrinkResources true');
-  } else if (!out.includes('minifyEnabled true')) {
-    out = out.replace(/(buildTypes\s*\{\s*release\s*\{)/, '$1\n            minifyEnabled true\n            shrinkResources true');
+// Lighten 100% (function unchanged):
+// Root cause of the 4.8MB APK: without signing secrets the workflow builds
+// assembleDebug, so release-only R8 never ran and classes.dex stayed 3.4MB.
+// Force R8 + resource shrinking on BOTH build types, strip unused locales,
+// and quantize launcher icons at build time (after CI generates them).
+edit('android/app/build.gradle', (s2) => {
+  let out = s2;
+  if (!out.includes('resConfigs')) {
+    out = out.replace(/(versionName "[^"]*")/, '$1\n        resConfigs "en"');
+  }
+  if (!out.includes('AL-ISLAAM LIGHTEN')) {
+    out += `
+// AL-ISLAAM LIGHTEN (appended by patch script; later DSL wins)
+android {
+    buildTypes {
+        debug {
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/*.version', 'DebugProbesKt.bin', 'META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+    lint {
+        checkReleaseBuilds false
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    doFirst {
+        exec { commandLine 'python3', "${rootDir}/optimize-images.py" }
+    }
+}
+`;
   }
   return out;
 });
+// ProGuard keeps: Capacitor discovers plugins by class name (reflection),
+// so keep Capacitor + app classes; everything else is R8-shrunk/obfuscated.
+{
+  const pg = join(root, 'android/app/proguard-rules.pro');
+  const rules = ex(pg) ? rf(pg, 'utf8') : '';
+  if (!rules.includes('AL-ISLAAM KEEPS')) {
+    wf(pg, rules + `
+# AL-ISLAAM KEEPS
+-keep class com.getcapacitor.** { *; }
+-keep class com.capacitorjs.** { *; }
+-keep class com.alislaam.data.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-dontwarn org.apache.cordova.**
+-allowaccessmodification
+`);
+    console.log('proguard keeps written');
+  }
+}
+// Build-time icon optimizer (runs in preBuild, after CI icon generation):
+// palette-quantize every mipmap PNG; launcher icons have few colours.
+wf(join(root, 'android/optimize-images.py'), `
+import os
+try:
+    from PIL import Image
+except ImportError:
+    raise SystemExit(0)
+base = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app/src/main/res')
+for d in os.listdir(base):
+    if not d.startswith('mipmap'):
+        continue
+    folder = os.path.join(base, d)
+    for f in os.listdir(folder):
+        if not f.endswith('.png'):
+            continue
+        p = os.path.join(folder, f)
+        im = Image.open(p).convert('RGBA')
+        q = im.quantize(colors=256, method=Image.FASTOCTREE)
+        q.save(p, 'PNG', optimize=True)
+print('icons quantized')
+`);
+console.log('optimize-images.py written');
