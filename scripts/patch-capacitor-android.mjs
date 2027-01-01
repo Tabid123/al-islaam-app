@@ -19,7 +19,11 @@ function edit(path, fn) {
 // --- MainActivity: offline hardening (no white page) ---
 const mainActivity = `package com.alislaam.data;
 
+import android.content.Context;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.view.WindowManager;
 import android.webkit.WebResourceError;
@@ -35,6 +39,14 @@ public class MainActivity extends BridgeActivity {
     private static final String LIVE_URL = "https://alislaam.app/?forceHideBadge=true";
     private static final String OFFLINE_URL = "https://localhost/index.html";
     private boolean fallbackShown = false;
+    // Realtime connectivity (reference: Xirmo native Storefront.kt):
+    // registerDefaultNetworkCallback + onAvailable/onLost/onCapabilitiesChanged.
+    // WebView navigator.onLine + online/offline events are unreliable in
+    // Capacitor (state sticks: online UI while offline and vice versa), so
+    // Android is the source of truth and pushes every change into the page.
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private volatile Boolean lastOnline = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,9 +62,13 @@ public class MainActivity extends BridgeActivity {
         WebSettings settings = webView.getSettings();
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        // Offline: serve the last cached live site when the network is gone,
-        // instead of a white error page (Riyokaab white-page fix).
-        settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        // Cache mode follows REAL connectivity (see applyConnectivity):
+        // online = LOAD_DEFAULT (fresh live site, instant updates),
+        // offline = LOAD_CACHE_ELSE_NETWORK (last cached site, no white page).
+        // Always-cache-first served a stale page/state even when online.
+        settings.setCacheMode(isValidatedOnline()
+            ? WebSettings.LOAD_DEFAULT
+            : WebSettings.LOAD_CACHE_ELSE_NETWORK);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -71,6 +87,7 @@ public class MainActivity extends BridgeActivity {
                 if (url != null && url.startsWith("https://alislaam.app")) {
                     fallbackShown = false;
                 }
+                if (lastOnline != null) pushConnectivityToPage(view, lastOnline);
             }
         });
 
@@ -84,7 +101,83 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+        registerConnectivityCallback();
+        applyConnectivity(isValidatedOnline(), true);
     }
+
+    // Real internet, not just data/wifi switched on: Android VALIDATED means
+    // its own probe reached the internet (data ON + no internet = offline).
+    private boolean isValidatedOnline() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void registerConnectivityCallback() {
+        try {
+            connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { applyConnectivity(isValidatedOnline(), false); }
+                @Override public void onLost(Network network) { applyConnectivity(isValidatedOnline(), false); }
+                @Override public void onUnavailable() { applyConnectivity(false, false); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    applyConnectivity(isValidatedOnline(), false);
+                }
+            };
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception ignored) {}
+    }
+
+    private void applyConnectivity(final boolean online, final boolean force) {
+        runOnUiThread(() -> {
+            boolean changed = lastOnline == null || lastOnline != online;
+            lastOnline = online;
+            if (bridge == null || bridge.getWebView() == null) return;
+            WebView webView = bridge.getWebView();
+            webView.getSettings().setCacheMode(online
+                ? WebSettings.LOAD_DEFAULT
+                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            if (online && fallbackShown) {
+                fallbackShown = false;
+                webView.loadUrl(LIVE_URL);
+                return;
+            }
+            if (changed || force) pushConnectivityToPage(webView, online);
+        });
+    }
+
+    // Push the native truth into the web app in realtime: current live site
+    // listens to window online/offline, newer builds also listen to
+    // 'al-islaam-connectivity'. Dispatching the event flips the UI
+    // (grey providers / Offline Mode highlight) immediately, no reload.
+    private void pushConnectivityToPage(WebView view, boolean online) {
+        String js = "(function(){var on=" + online + ";window.__AL_ISLAAM_ONLINE__=on;"
+            + "try{sessionStorage.setItem('connectivity_status',on?'true':'false');}catch(e){}"
+            + "try{window.dispatchEvent(new CustomEvent('al-islaam-connectivity',{detail:{online:on}}));}catch(e){}"
+            + "try{window.dispatchEvent(new Event(on?'online':'offline'));}catch(e){}})()";
+        view.evaluateJavascript(js, null);
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            if (connectivityManager != null && networkCallback != null) {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            }
+        } catch (Exception ignored) {}
+        super.onDestroy();
+    }
+
     private void injectGreen(WebView view) {
         String css = "header{background:#008000!important;color:#fff!important}header *{color:#fff!important}div.fixed.bottom-0>div{background:#008000!important;border-color:#008000!important}div.fixed.bottom-0 *{color:#fff!important;stroke:#fff!important}";
         String js = "(function(){var id='al-islaam-green';if(document.getElementById(id))return;var st=document.createElement('style');st.id=id;st.textContent='" + css + "';(document.head||document.documentElement).appendChild(st);var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#008000');})()";
@@ -435,6 +528,9 @@ edit('android/app/src/main/AndroidManifest.xml', (s) => {
   let out = s;
   if (!out.includes('POST_NOTIFICATIONS')) {
     out = out.replace('<application', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application');
+  }
+  if (!out.includes('ACCESS_NETWORK_STATE')) {
+    out = out.replace('<application', '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application');
   }
   if (!out.includes('AlIslaamMessagingService')) {
     const svc = '        <service android:name=".AlIslaamMessagingService" android:exported="false">\n'
