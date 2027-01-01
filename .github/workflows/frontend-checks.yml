@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'supabase/functions/customer-ai-chat/**'
       - 'package.json'
       - 'bun.lock'
       - 'vite.config.*'
@@ -45,6 +46,9 @@ jobs:
 
       - name: Verify admin resend, order source and branding
         run: node --experimental-strip-types --test tests/adminOrderResend.test.mjs
+
+      - name: Verify Somali customer chat and catalog grounding
+        run: node --experimental-strip-types --test tests/customerAiChat.test.mjs
 
       - name: Build frontend
         run: bun run build
