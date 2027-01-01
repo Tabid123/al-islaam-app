@@ -169,7 +169,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         try {
             if (connectivityManager != null && networkCallback != null) {
                 connectivityManager.unregisterNetworkCallback(networkCallback);
