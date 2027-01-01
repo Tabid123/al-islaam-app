@@ -30,7 +30,22 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.view.View;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
@@ -39,6 +54,9 @@ public class MainActivity extends BridgeActivity {
     private static final String LIVE_URL = "https://alislaam.app/?forceHideBadge=true";
     private static final String OFFLINE_URL = "https://localhost/index.html";
     private boolean fallbackShown = false;
+    private volatile boolean forceOffline = false;
+    private boolean contentShown = false;
+    private Map<String, String[]> seedIndex = null;
     // Realtime connectivity (reference: Xirmo native Storefront.kt):
     // registerDefaultNetworkCallback + onAvailable/onLost/onCapabilitiesChanged.
     // WebView navigator.onLine + online/offline events are unreliable in
@@ -59,6 +77,11 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = bridge.getWebView();
         webView.setBackgroundColor(Color.parseColor("#008000"));
+        // Native splash -> web splash -> home only. The WebView (and the
+        // invisible green shell bridge) stays hidden behind the green
+        // window until real page content is on screen: no white page,
+        // no "Waa furmayaa" page.
+        webView.setVisibility(View.INVISIBLE);
         WebSettings settings = webView.getSettings();
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -72,11 +95,29 @@ public class MainActivity extends BridgeActivity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // Full offline: serve the bundled seed / refreshed cache for
+                // alislaam.app when there is no validated internet. Online
+                // requests are never intercepted (live site, instant updates).
+                try {
+                    if (!"GET".equals(request.getMethod())) return null;
+                    String url = request.getUrl().toString();
+                    if (!url.startsWith("https://alislaam.app/")) return null;
+                    if (isValidatedOnline() && !forceOffline) return null;
+                    WebResourceResponse cached = serveOffline(url, request.isForMainFrame());
+                    if (cached != null) return cached;
+                } catch (Exception ignored) {}
+                return null;
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame() && !fallbackShown) {
+                    // Retry once from bundled/cached copy; never a white page
+                    // and never an "Internet ma jiro" page.
                     fallbackShown = true;
-                    // Bundled branded offline page, never a white page.
-                    view.loadUrl(OFFLINE_URL);
+                    forceOffline = true;
+                    view.loadUrl(LIVE_URL);
                 }
             }
 
@@ -85,7 +126,8 @@ public class MainActivity extends BridgeActivity {
             public void onPageFinished(WebView view, String url) {
                 injectGreen(view);
                 if (url != null && url.startsWith("https://alislaam.app")) {
-                    fallbackShown = false;
+                    showWhenContentReady(view, 0);
+                    if (isValidatedOnline() && !forceOffline) refreshOfflineCache(view);
                 }
                 if (lastOnline != null) pushConnectivityToPage(view, lastOnline);
             }
@@ -147,8 +189,9 @@ public class MainActivity extends BridgeActivity {
             webView.getSettings().setCacheMode(online
                 ? WebSettings.LOAD_DEFAULT
                 : WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            if (online && fallbackShown) {
+            if (online && (fallbackShown || forceOffline)) {
                 fallbackShown = false;
+                forceOffline = false;
                 webView.loadUrl(LIVE_URL);
                 return;
             }
@@ -176,6 +219,149 @@ public class MainActivity extends BridgeActivity {
             }
         } catch (Exception ignored) {}
         super.onDestroy();
+    }
+
+
+    // Show the WebView only when real content is rendered (web splash/home),
+    // so the user sees: native splash -> web splash -> home. Nothing else.
+    private void showWhenContentReady(final WebView view, final int attempt) {
+        if (contentShown) return;
+        String js = "(function(){try{var t=(document.body&&document.body.innerText||'').trim();"
+            + "var kids=document.body?document.body.querySelectorAll('*').length:0;"
+            + "return (t.length>0||kids>5)?'1':'0';}catch(e){return '0';}})()";
+        view.evaluateJavascript(js, value -> {
+            if (contentShown) return;
+            if ("\"1\"".equals(value) || attempt >= 40) {
+                contentShown = true;
+                view.setVisibility(View.VISIBLE);
+            } else {
+                view.postDelayed(() -> showWhenContentReady(view, attempt + 1), 250);
+            }
+        });
+    }
+
+    private String cacheKey(String url) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) { return String.valueOf(url.hashCode()); }
+    }
+
+    private String mimeFor(String url, String fallback) {
+        String u = url.split("\\?")[0].toLowerCase();
+        if (u.endsWith(".js") || u.endsWith(".mjs")) return "application/javascript";
+        if (u.endsWith(".css")) return "text/css";
+        if (u.endsWith(".html") || u.endsWith("/")) return "text/html";
+        if (u.endsWith(".json")) return "application/json";
+        if (u.endsWith(".png")) return "image/png";
+        if (u.endsWith(".jpg") || u.endsWith(".jpeg")) return "image/jpeg";
+        if (u.endsWith(".webp")) return "image/webp";
+        if (u.endsWith(".svg")) return "image/svg+xml";
+        if (u.endsWith(".ico")) return "image/x-icon";
+        if (u.endsWith(".woff2")) return "font/woff2";
+        if (u.endsWith(".woff")) return "font/woff";
+        if (u.endsWith(".mp3")) return "audio/mpeg";
+        return fallback != null ? fallback : "application/octet-stream";
+    }
+
+    private synchronized Map<String, String[]> seedIndex() {
+        if (seedIndex != null) return seedIndex;
+        seedIndex = new HashMap<>();
+        try {
+            InputStream in = getAssets().open("offline-seed/index.json");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            JSONObject root = new JSONObject(out.toString("UTF-8"));
+            JSONArray names = root.names();
+            if (names != null) {
+                for (int i = 0; i < names.length(); i++) {
+                    String url = names.getString(i);
+                    JSONObject e = root.getJSONObject(url);
+                    seedIndex.put(url, new String[]{e.getString("f"), e.optString("t", null)});
+                }
+            }
+        } catch (Exception ignored) {}
+        return seedIndex;
+    }
+
+    private WebResourceResponse serveOffline(String url, boolean mainFrame) {
+        try {
+            // 1) refreshed on-device cache, 2) bundled seed from build time
+            File cached = new File(new File(getFilesDir(), "offline-cache"), cacheKey(url));
+            if (cached.exists() && cached.length() > 0) {
+                return new WebResourceResponse(mimeFor(url, null), "UTF-8", new FileInputStream(cached));
+            }
+            String[] seed = seedIndex().get(url);
+            if (seed == null && mainFrame) seed = seedIndex().get(LIVE_URL);
+            if (seed != null) {
+                InputStream in = getAssets().open("offline-seed/" + seed[0]);
+                return new WebResourceResponse(mimeFor(url, seed[1]), "UTF-8", in);
+            }
+            if (mainFrame) {
+                File home = new File(new File(getFilesDir(), "offline-cache"), cacheKey(LIVE_URL));
+                if (home.exists() && home.length() > 0) {
+                    return new WebResourceResponse("text/html", "UTF-8", new FileInputStream(home));
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    // After an online load, refresh the on-device offline copy (HTML + the
+    // assets the page actually used), so the next offline open is current.
+    private void refreshOfflineCache(final WebView view) {
+        String js = "(function(){try{var u=[location.href];"
+            + "performance.getEntriesByType('resource').forEach(function(r){u.push(r.name);});"
+            + "return JSON.stringify(u);}catch(e){return '[]';}})()";
+        view.evaluateJavascript(js, value -> {
+            new Thread(() -> {
+                try {
+                    String json = new JSONArray("[" + value + "]").getString(0);
+                    JSONArray urls = new JSONArray(json);
+                    File dir = new File(getFilesDir(), "offline-cache");
+                    if (!dir.exists()) dir.mkdirs();
+                    for (int i = 0; i < urls.length(); i++) {
+                        String url = urls.getString(i);
+                        if (!url.startsWith("https://alislaam.app/")) continue;
+                        String lower = url.toLowerCase();
+                        if (lower.contains(".mp3") || lower.contains(".mp4")) continue;
+                        downloadToCache(url, new File(dir, cacheKey(url)));
+                    }
+                    downloadToCache(LIVE_URL, new File(dir, cacheKey(LIVE_URL)));
+                } catch (Exception ignored) {}
+            }).start();
+        });
+    }
+
+    private void downloadToCache(String url, File dest) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AlIslaamData");
+            if (conn.getResponseCode() != 200) return;
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n; long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 8 * 1024 * 1024) { in.close(); return; }
+                out.write(buf, 0, n);
+            }
+            in.close();
+            if (out.size() == 0) return;
+            FileOutputStream fos = new FileOutputStream(dest);
+            fos.write(out.toByteArray());
+            fos.close();
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void injectGreen(WebView view) {
@@ -362,7 +548,31 @@ try:
     from PIL import Image
 except ImportError:
     raise SystemExit(0)
-base = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app/src/main/res')
+here = os.path.dirname(os.path.abspath(__file__))
+base = os.path.join(here, 'app/src/main/res')
+# Icon FIT (no crop): the full logo (incl. AL-ISLAAM text) sits inside the
+# adaptive-icon safe zone. Foreground = logo at 66% centred on green;
+# legacy/round = logo at 80% centred on green. Nothing is cut off by the
+# circle/squircle mask.
+src_path = os.path.join(here, '..', 'public', 'icon-512.png')
+GREEN = (0, 128, 0, 255)
+def fitted(size, ratio):
+    canvas = Image.new('RGBA', (size, size), GREEN)
+    inner = max(1, int(size * ratio))
+    logo = Image.open(src_path).convert('RGBA').resize((inner, inner), Image.LANCZOS)
+    canvas.alpha_composite(logo, ((size - inner) // 2, (size - inner) // 2))
+    return canvas
+densities = {'mdpi': (48, 108), 'hdpi': (72, 162), 'xhdpi': (96, 216), 'xxhdpi': (144, 324), 'xxxhdpi': (192, 432)}
+for density, (icon, foreground) in densities.items():
+    folder = os.path.join(base, 'mipmap-' + density)
+    os.makedirs(folder, exist_ok=True)
+    fitted(icon, 0.80).save(os.path.join(folder, 'ic_launcher.png'))
+    fitted(icon, 0.80).save(os.path.join(folder, 'ic_launcher_round.png'))
+    fitted(foreground, 0.66).save(os.path.join(folder, 'ic_launcher_foreground.png'))
+bg = os.path.join(base, 'values', 'ic_launcher_background.xml')
+if os.path.exists(bg):
+    t = open(bg).read().replace('#FFFFFF', '#008000').replace('#ffffff', '#008000').replace('#006f00', '#008000')
+    open(bg, 'w').write(t)
 for d in os.listdir(base):
     if not d.startswith('mipmap'):
         continue
@@ -374,7 +584,7 @@ for d in os.listdir(base):
         im = Image.open(p).convert('RGBA')
         q = im.quantize(colors=256, method=Image.FASTOCTREE)
         q.save(p, 'PNG', optimize=True)
-print('icons quantized')
+print('icons fitted + quantized')
 `);
 console.log('optimize-images.py written');
 
@@ -561,3 +771,42 @@ edit('android/app/build.gradle', (s) => {
   }
 }
 console.log('FCM notifications wired (icon=Al-Islaam logo, channel=al_islaam_default)');
+
+// --- Full offline seed: snapshot the live site into the APK at build time ---
+// First install offline opens the real home page (not "Internet ma jiro").
+// MainActivity serves these files when offline and refreshes an on-device
+// copy after every online load, so the seed is only the starting point.
+{
+  const { createHash } = await import('node:crypto');
+  const seedDir = join(root, 'android/app/src/main/assets/offline-seed');
+  mk(seedDir, { recursive: true });
+  const index = {};
+  const LIVE = 'https://alislaam.app/?forceHideBadge=true';
+  async function grab(url) {
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android) AlIslaamData' } });
+      if (!res.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length || buf.length > 8 * 1024 * 1024) return null;
+      const name = createHash('sha256').update(url).digest('hex');
+      wf(join(seedDir, name), buf);
+      index[url] = { f: name, t: (res.headers.get('content-type') || '').split(';')[0] || null };
+      return buf.toString('utf8');
+    } catch (e) { console.log('seed skip', url, e.message); return null; }
+  }
+  const html = await grab(LIVE);
+  if (html) {
+    const urls = new Set();
+    for (const m of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
+      try {
+        const u = new URL(m[1], 'https://alislaam.app/');
+        if (u.origin === 'https://alislaam.app' && !/\.(mp3|mp4)$/i.test(u.pathname)) urls.add(u.toString());
+      } catch {}
+    }
+    for (const u of urls) await grab(u);
+    console.log('offline seed files:', Object.keys(index).length);
+  } else {
+    console.log('WARNING offline seed: live site unreachable at build time');
+  }
+  wf(join(seedDir, 'index.json'), JSON.stringify(index));
+}

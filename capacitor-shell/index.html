@@ -1,44 +1,11 @@
 <!doctype html>
-<html lang="so">
-<head>
-<meta charset="utf-8">
+<html lang="so"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Al-Islaam Data</title>
-<style>
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,sans-serif;background:#006f00;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-  main{max-width:420px;width:100%;text-align:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:24px;padding:32px 24px}
-  .logo{font-size:28px;font-weight:800;letter-spacing:.04em} p{line-height:1.6;color:#e8f5e9}
-  button{background:#fff;color:#006f00;border:0;border-radius:999px;padding:14px 28px;font-size:17px;font-weight:700;width:100%}
-  .spin{width:42px;height:42px;border:5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;margin:22px auto;animation:s 1s linear infinite}
-  @keyframes s{to{transform:rotate(360deg)}}
-</style>
-</head>
-<body>
-<main>
-  <div class="logo">AL-ISLAAM DATA</div>
-  <div class="spin" id="spin"></div>
-  <h1 id="title">Waa furmayaa…</h1>
-  <p id="msg">Fadlan sug, app-ka waa soo kacayaa.</p>
-  <button id="retry" hidden onclick="go()">Mar kale isku day</button>
-</main>
-<script>
-  var TARGET = 'https://alislaam.app/?forceHideBadge=true';
-  function offline(){
-    document.getElementById('spin').hidden = true;
-    document.getElementById('title').textContent = 'Internet ma jiro';
-    document.getElementById('msg').textContent = 'App-ku wuu furmay, laakiin xogta cusub internet ayay u baahan tahay. Internet-ka shid kadib mar kale isku day.';
-    document.getElementById('retry').hidden = false;
-  }
-  function go(){
-    if (!navigator.onLine) { offline(); return; }
-    window.location.replace(TARGET);
-  }
-  window.addEventListener('online', go);
-  // Bundled shell: never a white page. Online -> live site (instant updates,
-  // same model as Riyokaab). Offline -> this branded page; WebView cache
-  // (LOAD_CACHE_ELSE_NETWORK in MainActivity) serves the last cached site
-  // when available before falling back here.
-  go();
-</script>
-</body>
-</html>
+<style>html,body{margin:0;background:#008000;min-height:100vh}</style></head>
+<body><script>
+  // Invisible green bridge only: native splash -> web app splash -> home.
+  // No intermediate page, no text, no spinner. Always go to the live URL;
+  // MainActivity serves the bundled/cached copy when offline.
+  location.replace('https://alislaam.app/?forceHideBadge=true');
+</script></body></html>
