@@ -204,7 +204,7 @@ android {
 }
 tasks.matching { it.name == 'preBuild' }.configureEach {
     doFirst {
-        exec { commandLine 'python3', "${rootDir}/optimize-images.py" }
+        exec { commandLine 'python3', "\${rootDir}/optimize-images.py" }
     }
 }
 `;
