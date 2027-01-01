@@ -1,27 +1,20 @@
-import { OrderButtons, useOrderActions, OrderRetryAudit } from './shared';
+import { OrderButtons, useOrderActions, OrderRetryAudit, OrderSourceBadge, OrderSourceFilters } from './shared';
+import { classifyOrderSource, orderSourceLabels, type OrderSource, type OrderSourceFilter } from '@/lib/orderSource';
 // @ts-nocheck
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { LazyFallback, EmptyState, SearchInput, formatPhone, formatDate, formatTime, formatVerificationStatus, formatDeliveryMessage, formatOrderDeliveryStatus } from './shared';
-import { CheckCircle, RotateCcw, ChevronDown, CalendarIcon } from 'lucide-react';
+import { CheckCircle, ChevronDown, CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { useServerFn } from '@tanstack/react-start';
-import { sendViaSomlink } from '@/lib/somlink.functions';
 import { calculateAlIslaamProfit, hasUssdFlowDelivery, isUssdFlowCode, isNonFinancialOrder } from '@/lib/profit';
 import { isManuallyApproved, formatApprovalTime } from '@/lib/orderApproval';
 import { isFailedDeliveryStatus, isPendingDeliveryStatus } from '@/lib/paymentReceiptLedger';
-import { buildPreparedMaamuusDelivery } from '@/lib/preparedMaamuus';
 import type { DateRange } from 'react-day-picker';
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
-} from '@/components/ui/alert-dialog';
-
 interface DeliveryQueueItem {
   id: string;
   order_id: string;
@@ -55,6 +48,7 @@ interface OrderDetail {
   manual_action_note?: string | null;
   created_at: string;
   delivered_at: string | null;
+  updated_at?: string | null;
   provider_id: string;
   package_id?: string | null;
   payment_source?: string | null;
@@ -64,7 +58,7 @@ interface OrderDetail {
   deliveries: DeliveryQueueItem[];
   device_name?: string;
   sim_number?: string | null;
-  source: 'online' | 'offline' | 'autotop';
+  source: OrderSource;
 }
 
 const DetailRow = ({ label, value, bold }: { label: string; value: string; bold?: boolean }) => (
@@ -110,26 +104,16 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'delivered' | 'failed'>('all');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'offline' | 'autotop'>('all');
+  const [sourceFilter, setSourceFilter] = useState<OrderSourceFilter>('all');
   const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{ kind: 'retry' | 'deliver'; order: OrderDetail } | null>(null);
-  const [retryPhone, setRetryPhone] = useState('');
-  const [catalogProviders, setCatalogProviders] = useState<any[]>([]);
-  const [catalogCategories, setCatalogCategories] = useState<any[]>([]);
-  const [catalogPackages, setCatalogPackages] = useState<any[]>([]);
-  const [retryProviderId, setRetryProviderId] = useState('');
-  const [retryCategoryId, setRetryCategoryId] = useState('');
-  const [retryPackageId, setRetryPackageId] = useState('');
-  const runSomlink = useServerFn(sendViaSomlink);
-
   const { startISO, endISO } = useMemo(() => computeRange(period, dateRange), [period, dateRange]);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const [ordersRes, deliveryRes, providersRes, devicesRes, packagesRes, categoriesRes] = await Promise.all([
+      const [ordersRes, deliveryRes, providersRes, devicesRes, packagesRes] = await Promise.all([
         supabase.from('orders').select('*')
           .gte('created_at', startISO).lt('created_at', endISO)
           .order('created_at', { ascending: false }).limit(500),
@@ -139,17 +123,12 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
         supabase.from('providers_config').select('id, provider_name, evoucher_rate').eq('is_active', true).order('display_order'),
         supabase.from('android_devices').select('device_id, device_name, sim_number, sim2_number'),
         supabase.from('data_packages_config').select('id, provider_id, category_id, package_name, data_amount, selling_price, cost_price, ussd_code, sim_password, menu1, menu2, somlink_bundle_id, is_discovery_root, is_active').eq('is_active', true).order('display_order').limit(500),
-        supabase.from('package_categories').select('id, provider_id, category_name, is_active, display_order').eq('is_active', true).order('display_order'),
       ]);
 
       const deliveries = (deliveryRes.data || []) as DeliveryQueueItem[];
       const providers = providersRes.data || [];
       const devices = devicesRes.data || [];
       const allPackages = packagesRes.data || [];
-      const allCategories = categoriesRes.data || [];
-      setCatalogProviders(providers);
-      setCatalogPackages(allPackages);
-      setCatalogCategories(allCategories);
       const packageById = new Map(allPackages.map((pkg: any) => [pkg.id, pkg]));
 
       const enriched: OrderDetail[] = (ordersRes.data || []).map(o => {
@@ -157,10 +136,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
         const firstDq = orderDeliveries[0];
         const prov = providers.find(p => p.id === o.provider_id);
         const dev = firstDq ? devices.find(d => d.device_id === firstDq.android_device_id) : null;
-        const ps = ((o as any).payment_source || '').toLowerCase();
-        const source: 'online' | 'offline' | 'autotop' =
-          ps.includes('auto') ? 'autotop' :
-          /offline|sms/.test(ps) ? 'offline' : 'online';
+        const source = classifyOrderSource(o.payment_source);
         const pkg = packageById.get(o.package_id);
         const storedCost = Number(o.cost_price || 0);
         const effectiveCost = storedCost > 0 ? storedCost : Number(pkg?.cost_price || 0);
@@ -206,198 +182,6 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
     o.customer_phone?.includes(search) ||
     o.package_name?.toLowerCase().includes(search.toLowerCase())
   );
-
-  const getRetryInstruction = async (providerId: string, categoryId?: string | null, packageId?: string | null) => {
-    const pickOne = async (query: any) => {
-      const { data } = await query.order('created_at', { ascending: false }).limit(1).maybeSingle();
-      return data || null;
-    };
-    if (packageId) {
-      const row = await pickOne(
-        supabase.from('delivery_instructions')
-          .select('code_template, ussd_code, sim_password, package_id')
-          .eq('provider_id', providerId)
-          .eq('package_id', packageId)
-      );
-      if (row?.code_template || row?.ussd_code) return row;
-    }
-    if (categoryId) {
-      const row = await pickOne(
-        supabase.from('delivery_instructions')
-          .select('code_template, ussd_code, sim_password, package_id')
-          .eq('provider_id', providerId)
-          .eq('category_id', categoryId)
-          .is('package_id', null)
-      );
-      if (row?.code_template || row?.ussd_code) return row;
-    }
-    return pickOne(
-      supabase.from('delivery_instructions')
-        .select('code_template, ussd_code, sim_password, package_id')
-        .eq('provider_id', providerId)
-        .is('category_id', null)
-        .is('package_id', null)
-    );
-  };
-
-  // Retry the SAME order: do not create a new order, only re-queue delivery.
-  // Admin may correct receiver and optionally replace provider/category/package.
-  const retryOrder = async (id: string, overridePhone?: string, overridePackageId?: string) => {
-    const order = orders.find(o => o.id === id);
-    if (!order) { toast.error(isSo ? 'Dalabkii lama helin' : 'Order not found'); return; }
-
-    const newReceiver = (overridePhone || order.receiver_phone || '').replace(/\D/g, '');
-    if (!newReceiver) { toast.error(isSo ? 'Lambar sax ah geli' : 'Enter a valid phone'); return; }
-
-    const selectedPkg = overridePackageId
-      ? catalogPackages.find((p: any) => p.id === overridePackageId)
-      : catalogPackages.find((p: any) => p.id === order.package_id);
-
-    if (!selectedPkg) {
-      toast.error(isSo ? 'Dooro xirmo sax ah' : 'Select a valid package');
-      return;
-    }
-
-    const provider = catalogProviders.find((p: any) => p.id === selectedPkg.provider_id);
-    const providerName = provider?.provider_name || order.provider_name || 'unknown';
-    const instruction = await getRetryInstruction(selectedPkg.provider_id, selectedPkg.category_id, selectedPkg.id);
-    let maamuus;
-    try {
-      maamuus = buildPreparedMaamuusDelivery(selectedPkg, newReceiver, instruction);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Invalid Maamuus configuration');
-      return;
-    }
-    // Prepared Maamuus packages store only the bare base ('*212*') in
-    // ussd_code; the full template '*212*{receiver_phone}#|menu1,menu2'
-    // lives in the delivery instruction (Riyokaab keeps the full
-    // template on the package). Preferring the bare base queued the
-    // malformed '*212*|menu1,menu2' with no receiver. Use the
-    // instruction template whenever the package code is a bare menu
-    // prefix or lacks the receiver slot the instruction has, and
-    // synthesise the receiver slot if neither has it.
-    const pkgTemplate = String(selectedPkg.ussd_code || '').trim();
-    const instrTemplate = String(instruction?.code_template || instruction?.ussd_code || '').trim();
-    let template = maamuus?.ussdCode || pkgTemplate || instrTemplate;
-    const bareMenuPrefix = /^\*(212|870|866|101)\*?$/.test(pkgTemplate);
-    if (!maamuus && (bareMenuPrefix || (pkgTemplate && !pkgTemplate.includes('{receiver_phone}') && instrTemplate.includes('{receiver_phone}')))) {
-      template = instrTemplate || `${pkgTemplate.replace(/\*$/, '')}*{receiver_phone}#`;
-    }
-
-    const somlinkBundleId = selectedPkg.somlink_bundle_id != null ? Number(selectedPkg.somlink_bundle_id) : null;
-    const isSomlink = providerName.toLowerCase().includes('somlink') && !!somlinkBundleId;
-
-    const updateOrderPayload: any = {
-      receiver_phone: newReceiver,
-      provider_id: selectedPkg.provider_id,
-      package_id: selectedPkg.id,
-      package_name: selectedPkg.package_name,
-      data_amount: selectedPkg.data_amount || '',
-      selling_price: Number(selectedPkg.selling_price || 0),
-      cost_price: Number(selectedPkg.cost_price || 0),
-      delivery_status: 'pending',
-      delivery_notes: 'Manual retry — package/receiver may have been changed',
-      discovery_root_id: !maamuus && selectedPkg.is_discovery_root ? selectedPkg.id : null,
-      discovery_menu_label: null,
-    };
-
-    if (isSomlink) {
-      const { error: orderUpdateErr } = await supabase.from('orders').update(updateOrderPayload).eq('id', id);
-      if (orderUpdateErr) {
-        toast.error('Error: ' + orderUpdateErr.message);
-        return;
-      }
-      const { data: newQ, error: sErr } = await supabase
-        .from('delivery_queue')
-        .insert({
-          order_id: id,
-          provider_name: 'Somlink',
-          receiver_phone: newReceiver,
-          package_code: String(somlinkBundleId),
-          status: 'processing',
-          last_attempt_at: new Date().toISOString(),
-        })
-        .select('id')
-        .single();
-      if (sErr || !newQ) { toast.error('Error: ' + (sErr?.message || 'queue')); return; }
-      try {
-        const res: any = await runSomlink({ data: { queueId: newQ.id } });
-        if (res?.success === false) toast.error(res?.message || (isSo ? 'Dirista way fashilantay' : 'Send failed'));
-        else toast.success(isSo ? 'Dib waa loo diray (Somlink)' : 'Re-sent via Somlink');
-      } catch (e: any) {
-        toast.error('Somlink: ' + (e?.message || 'error'));
-      }
-      loadOrders();
-      return;
-    }
-
-    if (!template) {
-      toast.error(isSo ? 'Xirmadan delivery code ma leh' : 'Selected package has no delivery code');
-      return;
-    }
-
-    const formatAmount = (value: any) => {
-      const n = Number(value || 0);
-      if (!Number.isFinite(n)) return '0';
-      if (Math.abs(n - Math.round(n)) < 0.000001) return String(Math.round(n));
-      const [whole, frac] = n.toFixed(2).split('.');
-      if (whole === '0') return `0${frac}`;
-      return `${whole}*${frac}`;
-    };
-
-    const pin = maamuus ? (maamuus.pinCode || '') : String(selectedPkg.sim_password || instruction?.sim_password || '').replace(/\D/g, '');
-    let newUssd = template
-      .replace(/\{receiver_phone\}/g, newReceiver)
-      .replace(/\{customer_phone\}/g, order.customer_phone || newReceiver)
-      .replace(/\{cost_price\}/g, formatAmount(selectedPkg.cost_price))
-      .replace(/\{price\}|\{amount\}/g, formatAmount(selectedPkg.selling_price))
-      .replace(/\{data_amount\}/g, selectedPkg.data_amount || '')
-      .replace(/\{package_name\}/g, selectedPkg.package_name || '')
-      .replace(/\{package_code\}/g, selectedPkg.ussd_code || '')
-      .replace(/\{sim_password\}|\{password\}/g, pin);
-
-    const menu1 = String(selectedPkg.menu1 || '').trim().replace(/[,|#]/g, '').trim();
-    const menu2 = String(selectedPkg.menu2 || '').trim().replace(/[,|#]/g, '').trim();
-    const isMenuFlow = /^\*(870|866|101|212)/.test(newUssd.trim());
-    if (isMenuFlow && (menu1 || menu2) && !newUssd.includes('|')) {
-      newUssd = `${newUssd}|${menu1 || '1'},${menu2 || '1'}`;
-    }
-
-    const unresolved = /\{[^}]+\}/.test(newUssd);
-    if (unresolved) {
-      toast.error(isSo ? 'Delivery code-ka xirmada placeholders ayaa ka maqan' : 'Selected package delivery code has unresolved placeholders');
-      return;
-    }
-    // Menu flows must carry the receiver: *212*<9 digits>#|menu1,menu2.
-    // Never queue a bare '*212*|menu1,menu2' again.
-    if (/^\*(212|870|866)\*/.test(newUssd.trim()) && !/^\*(212|870|866)\*\d{9}#(\|[^,|]+,.+)?$/.test(newUssd.trim())) {
-      toast.error(isSo ? 'Delivery code-ka lambarka qaataha waa ka maqan yahay' : 'Delivery code is missing the receiver number');
-      return;
-    }
-
-    const { error: orderUpdateErr } = await supabase.from('orders').update(updateOrderPayload).eq('id', id);
-    if (orderUpdateErr) {
-      toast.error('Error: ' + orderUpdateErr.message);
-      return;
-    }
-
-    const payload: any = {
-      order_id: id,
-      provider_name: providerName.toLowerCase(),
-      ussd_code: newUssd,
-      receiver_phone: newReceiver,
-      package_code: selectedPkg.ussd_code || null,
-      pin_code: pin || null,
-      status: 'pending',
-      scheduled_at: new Date(Date.now() + 1500).toISOString(),
-    };
-
-    const { error: qErr } = await supabase.from('delivery_queue').insert(payload);
-    if (qErr) { toast.error('Error: ' + qErr.message); return; }
-
-    toast.success(isSo ? 'Xirmada cusub dib ayaa loo dirayaa' : 'Selected package re-queued');
-    loadOrders();
-  };
 
   const pendingCount = orders.filter(o => isPendingDeliveryStatus(o.delivery_status)).length;
   const deliveredCount = orders.filter(o => o.delivery_status === 'delivered').length;
@@ -473,19 +257,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
         </button>
       </div>
 
-      {/* Source filter */}
-      <div className="flex items-center gap-2 text-[11px]">
-        <span className="text-gray-500">{isSo ? 'Isha:' : 'Source:'}</span>
-        {(['all', 'online', 'offline', 'autotop'] as const).map(s => (
-          <button key={s} onClick={() => setSourceFilter(s)}
-            className={`px-2.5 py-0.5 rounded-full font-medium ${
-              sourceFilter === s ? 'bg-purple-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700'
-            }`}>
-            {s === 'all' ? (isSo ? 'Dhammaan' : 'All') : s === 'online' ? 'Online' : s === 'offline' ? 'Offline' : 'AutoTop'}
-          </button>
-        ))}
-        <span className="ml-auto text-gray-400 text-[10px]">{periodLabel}</span>
-      </div>
+      <OrderSourceFilters value={sourceFilter} onChange={setSourceFilter} isSo={isSo} />
 
       <SearchInput value={search} onChange={setSearch} placeholder={isSo ? 'Raadi lambarka...' : 'Search phone...'} />
 
@@ -516,14 +288,8 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                 >
                   <div className="flex items-center gap-1">
                     <span className={`w-2 h-2 rounded-full flex-shrink-0 ${displayStatus === 'delivered' ? 'bg-green-500' : isFailedDeliveryStatus(displayStatus) ? 'bg-red-500' : 'bg-yellow-400'}`} />
-                    <span className="text-[11px] font-medium text-gray-800 dark:text-white truncate">{formatPhone(order.sender_phone || order.customer_phone)}</span>
-                    <span className={`text-[8px] px-1 py-px rounded-full font-bold ${
-                      order.source === 'offline' ? 'bg-orange-100 text-orange-700' :
-                      order.source === 'autotop' ? 'bg-cyan-100 text-cyan-700' :
-                      'bg-blue-100 text-blue-700'
-                    }`}>
-                      {order.source === 'offline' ? 'OFF' : order.source === 'autotop' ? 'AUTO' : 'ON'}
-                    </span>
+                    <div className="min-w-0 flex flex-col items-start gap-0.5"><span className="text-[11px] font-medium text-gray-800 dark:text-white truncate">{formatPhone(order.sender_phone || order.customer_phone)}</span>
+                    <OrderSourceBadge source={order.source} /></div>
                   </div>
                   <span className="text-[11px] text-center font-medium text-gray-800 dark:text-white">{formatPhone(order.receiver_phone)}</span>
                   <div className="flex items-center justify-end gap-1">
@@ -538,7 +304,7 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
                 {isExpanded && (
                   <>
                     <div className="px-3 border-t border-gray-100 dark:border-gray-700">
-                      <DetailRow label="Source" value={order.source === 'offline' ? 'Offline (SMS)' : order.source === 'autotop' ? 'Auto Top-Up' : 'Online'} />
+                      <DetailRow label="Source" value={orderSourceLabels[order.source]} />
                       <DetailRow label="Business" value={order.provider_name || 'N/A'} />
                       {order.sim_number && <DetailRow label="AccNo" value={`SIM_${order.sim_number}`} />}
                       <DetailRow label="Data" value={`$${Number(order.cost_price || 0).toFixed(2)}`} />
@@ -605,17 +371,6 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
 
                     <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700 flex flex-wrap gap-2">
                       <OrderButtons item={order} actions={actions} isSo={isSo} />
-                      {['timeout','verification_required'].includes(displayStatus) &&
-                      <button onClick={() => {
-                        const currentPkg = catalogPackages.find((p: any) => p.id === order.package_id);
-                        setRetryPhone(order.receiver_phone || '');
-                        setRetryProviderId(order.provider_id || currentPkg?.provider_id || '');
-                        setRetryCategoryId(currentPkg?.category_id || '');
-                        setRetryPackageId(order.package_id || '');
-                        setConfirmAction({ kind: 'retry', order });
-                      }} className="flex items-center gap-1 px-2 py-1 bg-orange-500 text-white rounded text-[10px] font-bold">
-                        <RotateCcw className="w-3 h-3" /> {isSo || displayStatus === 'verification_required' ? 'Dib u Dir' : 'Retry'}
-                      </button>}
                     </div>
                   </>
                 )}
@@ -626,128 +381,6 @@ export const AbdiqafarView = ({ isSo }: { isSo: boolean }) => {
       )}
 
       {actions.dialog}
-      <AlertDialog open={!!confirmAction} onOpenChange={(o) => !o && setConfirmAction(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmAction?.kind === 'retry'
-                ? (isSo ? 'Dib u dir dalabka?' : 'Resend this order?')
-                : (isSo ? 'Calaamadi sida la diray?' : 'Mark as delivered?')}
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-1">
-                <div><b>{isSo ? 'Helaha:' : 'Receiver:'}</b> {confirmAction?.order.receiver_phone}</div>
-                <div><b>{isSo ? 'Xirmada:' : 'Package:'}</b> {confirmAction?.order.package_name}</div>
-                <div><b>{isSo ? 'Qiimaha:' : 'Price:'}</b> ${Number(confirmAction?.order.selling_price || 0).toFixed(2)}</div>
-                {confirmAction?.kind === 'retry' && (
-                  <div className="pt-2 space-y-2">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1">
-                        {isSo ? 'Lambarka helaha (waad bedeli kartaa)' : 'Receiver phone (you can edit)'}
-                      </label>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        value={retryPhone}
-                        onChange={(e) => setRetryPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                        className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm font-mono outline-none focus:border-orange-500"
-                        placeholder="61xxxxxxx"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1">
-                        {isSo ? 'Shirkadda' : 'Provider'}
-                      </label>
-                      <select
-                        value={retryProviderId}
-                        onChange={(e) => {
-                          setRetryProviderId(e.target.value);
-                          setRetryCategoryId('');
-                          setRetryPackageId('');
-                        }}
-                        className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm outline-none"
-                      >
-                        <option value="">{isSo ? 'Dooro shirkad' : 'Select provider'}</option>
-                        {catalogProviders.map((p: any) => (
-                          <option key={p.id} value={p.id}>{p.provider_name}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1">
-                        {isSo ? 'Category' : 'Category'}
-                      </label>
-                      <select
-                        value={retryCategoryId}
-                        onChange={(e) => {
-                          setRetryCategoryId(e.target.value);
-                          setRetryPackageId('');
-                        }}
-                        disabled={!retryProviderId}
-                        className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm outline-none disabled:opacity-50"
-                      >
-                        <option value="">{isSo ? 'Dooro category' : 'Select category'}</option>
-                        {catalogCategories
-                          .filter((cat: any) => cat.provider_id === retryProviderId)
-                          .map((cat: any) => (
-                            <option key={cat.id} value={cat.id}>{cat.category_name}</option>
-                          ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 dark:text-gray-200 mb-1">
-                        {isSo ? 'Xirmada' : 'Package'}
-                      </label>
-                      <select
-                        value={retryPackageId}
-                        onChange={(e) => setRetryPackageId(e.target.value)}
-                        disabled={!retryProviderId || !retryCategoryId}
-                        className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm outline-none disabled:opacity-50"
-                      >
-                        <option value="">{isSo ? 'Dooro xirmo' : 'Select package'}</option>
-                        {catalogPackages
-                          .filter((pkg: any) => pkg.provider_id === retryProviderId && pkg.category_id === retryCategoryId)
-                          .map((pkg: any) => (
-                            <option key={pkg.id} value={pkg.id}>
-                              {pkg.package_name} — ${Number(pkg.selling_price || 0).toFixed(2)}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-                <div className="text-xs text-orange-600 pt-1">
-                  {confirmAction?.kind === 'retry'
-                    ? (isSo ? 'Isla dalabkan ayaa dib loo dirayaa (orderka cusub ma abuurmayo).' : 'The SAME order will be re-queued (no new order is created).')
-                    : (isSo ? 'Dalabka waxaa loo calaamadinayaa sida la dhameystiray.' : 'The order will be marked as delivered.')}
-                </div>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{isSo ? 'Maya' : 'Cancel'}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (!confirmAction) return;
-                const { kind, order } = confirmAction;
-                setConfirmAction(null);
-                if (kind === 'retry') {
-                  if (!retryProviderId || !retryCategoryId || !retryPackageId) {
-                    toast.error(isSo ? 'Shirkad, category iyo xirmo dooro' : 'Select provider, category and package');
-                    return;
-                  }
-                  retryOrder(order.id, retryPhone, retryPackageId);
-                } else actions.markDelivered(order.id);
-              }}
-            >
-              {isSo ? 'Haa, xaqiiji' : 'Yes, confirm'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 };

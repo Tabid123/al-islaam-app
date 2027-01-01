@@ -1,4 +1,4 @@
-import { OrderButtons, useOrderActions } from './shared';
+import { OrderButtons, useOrderActions, OrderRetryAudit } from './shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -990,7 +990,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
 
       const [receiptsRes, ordersRes] = await Promise.all([
         supabase.from('payment_receipts').select('sender_phone, amount').in('sender_phone', allPhoneVariants),
-        supabase.from('orders').select('id, customer_phone, sender_phone, receiver_phone, package_name, selling_price, status, delivery_status, delivery_notes, created_at, data_amount').or(
+        supabase.from('orders').select('id, customer_phone, sender_phone, receiver_phone, package_name, selling_price, status, delivery_status, delivery_notes, created_at, updated_at, delivered_at, data_amount').or(
           `customer_phone.in.(${allPhoneVariants.join(',')}),sender_phone.in.(${allPhoneVariants.join(',')})`
         ).order('created_at', { ascending: false }),
       ]);
@@ -1171,6 +1171,7 @@ export const BlockedCustomView = ({ isSo }: { isSo: boolean }) => {
                               </div>
                               <div className="w-full flex flex-wrap gap-1">
                                 {order.delivery_notes && <span className="w-full text-xs">{order.delivery_notes}</span>}
+                                <div className="w-full"><OrderRetryAudit orderId={order.id} isSo={isSo} result={{ status: order.delivery_status, response: order.delivery_notes, at: order.delivered_at || order.updated_at }} /></div>
                                 <OrderButtons item={order} actions={actions} isSo={isSo} />
                               </div>
                             </div>

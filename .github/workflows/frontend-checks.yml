@@ -43,5 +43,8 @@ jobs:
       - name: Verify prepared Maamuus delivery routing
         run: node --experimental-strip-types --test tests/preparedMaamuus.test.mjs
 
+      - name: Verify admin resend, order source and branding
+        run: node --experimental-strip-types --test tests/adminOrderResend.test.mjs
+
       - name: Build frontend
         run: bun run build

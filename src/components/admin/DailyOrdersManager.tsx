@@ -1,5 +1,7 @@
 // @ts-nocheck
 import React, { useState, useEffect, useCallback } from 'react';
+import { useOrderActions, OrderRetryAudit } from './simple/shared';
+import { canResendOrder } from '@/lib/adminOrderResend';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,6 +33,7 @@ interface Order {
   delivery_notes: string | null;
   created_at: string;
   delivered_at: string | null;
+  updated_at?: string | null;
   sender_phone: string | null;
   payment_number: string;
   payment_source: string | null;
@@ -45,6 +48,7 @@ export const DailyOrdersManager = () => {
   const { language } = useLanguage();
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [orders, setOrders] = useState<Order[]>([]);
+  const sharedActions = useOrderActions(setOrders, language === 'so');
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,9 +59,6 @@ export const DailyOrdersManager = () => {
   const [editNotesOrder, setEditNotesOrder] = useState<Order | null>(null);
   const [editNotesText, setEditNotesText] = useState('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  // Resend dialog state
-  const [resendOrder, setResendOrder] = useState<Order | null>(null);
-  const [resendPhone, setResendPhone] = useState('');
   // Active retries
   const [activeRetries, setActiveRetries] = useState<any[]>([]);
 
@@ -215,65 +216,6 @@ export const DailyOrdersManager = () => {
       toast.success(language === 'so' ? 'Dalabka dib ayaa loo soo celiyay' : 'Order restored');
     } catch (err) {
       toast.error('Failed to restore order');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleRetryDelivery = async (order: Order) => {
-    // Open resend dialog instead of direct retry
-    setResendOrder(order);
-    setResendPhone(order.receiver_phone);
-  };
-
-  const handleResendOrder = async () => {
-    if (!resendOrder) return;
-    setActionLoading(resendOrder.id);
-    try {
-      const newReceiver = resendPhone || resendOrder.receiver_phone;
-
-      // Look up provider name + last delivery_queue row (template for USSD)
-      const [{ data: prov }, { data: lastDq }] = await Promise.all([
-        supabase.from('providers_config').select('provider_name').eq('id', resendOrder.provider_id).maybeSingle(),
-        supabase.from('delivery_queue').select('ussd_code, provider_name').eq('order_id', resendOrder.id)
-          .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-      ]);
-
-      // Update SAME order: reset status + new receiver (no new order created)
-      await supabase.from('orders').update({
-        delivery_status: 'pending',
-        status: 'paid',
-        delivered_at: null,
-        receiver_phone: newReceiver,
-        delivery_notes: 'Manual resend — re-queued same order',
-      }).eq('id', resendOrder.id);
-
-      // Build USSD: re-use last code but swap receiver phone digits
-      let ussd = lastDq?.ussd_code || '';
-      if (ussd && resendOrder.receiver_phone) {
-        const oldDigits = resendOrder.receiver_phone.replace(/\D/g, '').slice(-9);
-        const newDigits = newReceiver.replace(/\D/g, '').slice(-9);
-        if (oldDigits && newDigits) ussd = ussd.replace(oldDigits, newDigits);
-      }
-
-      const providerName = (lastDq?.provider_name || prov?.provider_name || '').toLowerCase();
-
-      // Insert a NEW pending delivery_queue row pointing to the SAME order
-      const { error: qErr } = await supabase.from('delivery_queue').insert({
-        order_id: resendOrder.id,
-        provider_name: providerName,
-        ussd_code: ussd,
-        receiver_phone: newReceiver,
-        status: 'pending',
-        scheduled_at: new Date(Date.now() + 1500).toISOString(),
-      });
-      if (qErr) throw qErr;
-
-      toast.success(language === 'so' ? 'Dalabkii hore ayaa dib loo diray' : 'Order re-queued (same order)');
-      setResendOrder(null);
-      loadActiveRetries();
-    } catch (err: any) {
-      toast.error('Failed to resend: ' + (err?.message || ''));
     } finally {
       setActionLoading(null);
     }
@@ -518,10 +460,10 @@ export const DailyOrdersManager = () => {
                           <XCircle className="h-4 w-4" />
                         </Button>
                       )}
-                      {!isCancelled && (
+                      {canResendOrder(order) && (
                         <Button
                           variant="ghost" size="icon" className="h-8 w-8 text-blue-600"
-                          onClick={() => handleRetryDelivery(order)}
+                          onClick={() => sharedActions.retryDelivery(order)}
                           disabled={actionLoading === order.id}
                           title={language === 'so' ? 'Dib u Dir' : 'Resend'}
                         >
@@ -612,6 +554,7 @@ export const DailyOrdersManager = () => {
                   </>
                 )}
               </div>
+              <OrderRetryAudit orderId={detailsOrder.id} isSo={language === 'so'} result={{ status: detailsOrder.delivery_status, response: detailsOrder.delivery_notes, at: detailsOrder.delivered_at || detailsOrder.updated_at }} />
               {detailsOrder.delivery_notes && (
                 <div className="pt-2 border-t">
                   <div className="text-muted-foreground text-xs mb-1">{language === 'so' ? 'Qoraalo' : 'Notes'}</div>
@@ -647,40 +590,7 @@ export const DailyOrdersManager = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Resend Dialog */}
-      <Dialog open={!!resendOrder} onOpenChange={() => setResendOrder(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{language === 'so' ? 'Dib u Dir Dalabka' : 'Resend Order'}</DialogTitle>
-          </DialogHeader>
-          {resendOrder && (
-            <div className="space-y-3">
-              <div className="text-sm text-muted-foreground">
-                {resendOrder.package_name} — {formatPrice(Number(resendOrder.selling_price))}
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">
-                  {language === 'so' ? 'Lambarka Helaha' : 'Receiver Phone'}
-                </label>
-                <Input
-                  value={resendPhone}
-                  onChange={(e) => setResendPhone(e.target.value)}
-                  placeholder="e.g. 61XXXXXXX"
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setResendOrder(null)}>
-              {language === 'so' ? 'Dib u noqo' : 'Cancel'}
-            </Button>
-            <Button onClick={handleResendOrder} disabled={!!actionLoading || !resendPhone}>
-              {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-              {language === 'so' ? 'Dib u Dir' : 'Resend'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {sharedActions.dialog}
 
       {/* Active Retries Section */}
       {activeRetries.length > 0 && (

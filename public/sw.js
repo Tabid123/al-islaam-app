@@ -7,7 +7,7 @@ const AL_ISLAAM_CACHE_PREFIXES = [
   'al-islaam-images-',
 ];
 
-const isAl-islaamAppCache = (name) =>
+const isAlIslaamAppCache = (name) =>
   AL_ISLAAM_CACHE_PREFIXES.some((prefix) => name.startsWith(prefix));
 
 self.addEventListener('install', () => {
@@ -20,7 +20,7 @@ self.addEventListener('activate', (event) => {
       try {
         const cacheNames = await caches.keys();
         await Promise.allSettled(
-          cacheNames.filter(isAl-islaamAppCache).map((name) => caches.delete(name))
+          cacheNames.filter(isAlIslaamAppCache).map((name) => caches.delete(name))
         );
 
         await self.clients.claim();

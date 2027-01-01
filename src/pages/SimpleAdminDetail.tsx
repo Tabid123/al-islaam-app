@@ -94,7 +94,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'offline-registrations': { title: 'Offline Registrations', titleSo: 'Offline Reg', headerBg: 'from-orange-500 to-orange-700' },
   'auto-topup': { title: 'Auto Top-Up', titleSo: 'Auto Top-Up', headerBg: 'from-lime-500 to-lime-700' },
   'daily-orders': { title: 'Daily Orders', titleSo: 'Dalabyada Maalinta', headerBg: 'from-indigo-600 to-indigo-800' },
-  'all-transactions': { title: 'All Transactions', titleSo: 'All Transactions', headerBg: 'from-indigo-600 to-indigo-800' },
+  'all-transactions': { title: 'All Transactions', titleSo: 'All Transactions', headerBg: 'from-green-600 to-green-800' },
   sales: { title: "Today's Sales", titleSo: 'Iibka Maanta', headerBg: 'from-green-500 to-green-700' },
   failed: { title: 'Failed Orders', titleSo: 'Guul Darro', headerBg: 'from-red-500 to-red-700' },
   pending: { title: 'Pending Orders', titleSo: 'Sugaya', headerBg: 'from-blue-500 to-blue-700' },
