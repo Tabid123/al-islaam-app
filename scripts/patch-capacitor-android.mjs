@@ -131,3 +131,45 @@ edit('android/app/build.gradle', (s) => {
 console.log(hasSigning
   ? 'Signing: release keystore from Actions secrets'
   : 'Signing: NO secrets set - release build will be unsigned/debug fallback in workflow');
+
+// --- Logo icon 512 + green native splash + green status/header + lighten ---
+import { readFileSync as rf, writeFileSync as wf, existsSync as ex, mkdirSync as mk } from 'node:fs';
+function decodeAsset(name, dest) {
+  const b64 = rf(join(root, 'assets', name + '.b64'), 'utf8');
+  mk(join(root, dest, '..'), { recursive: true });
+  wf(join(root, dest), Buffer.from(b64, 'base64'));
+  console.log('wrote', dest);
+}
+// New Al-Islaam logo (512x512) replaces old icon before CI icon generation
+decodeAsset('icon-512.png', 'public/icon-512.png');
+// Green native splash (white logo on #006f00) for all densities
+for (const d of ['drawable', 'drawable-port-mdpi', 'drawable-port-hdpi', 'drawable-port-xhdpi', 'drawable-port-xxhdpi', 'drawable-port-xxxhdpi', 'drawable-land-mdpi', 'drawable-land-hdpi', 'drawable-land-xhdpi', 'drawable-land-xxhdpi', 'drawable-land-xxxhdpi']) {
+  decodeAsset('splash.png', `android/app/src/main/res/${d}/splash.png`);
+}
+// Green status bar / navigation bar / window background (header area)
+for (const f of ['android/app/src/main/res/values/styles.xml', 'android/app/src/main/res/values/themes.xml']) {
+  if (!ex(join(root, f))) continue;
+  let s = rf(join(root, f), 'utf8');
+  const items = '<item name="android:statusBarColor">#006f00</item><item name="android:navigationBarColor">#006f00</item><item name="android:windowBackground">#006f00</item><item name="android:windowLightStatusBar">false</item>';
+  if (!s.includes('android:statusBarColor')) s = s.replace(/<style name="AppTheme[^"]*"[^>]*>/, (m) => m + items);
+  else s = s.replace(/#[0-9a-fA-F]{6}(?=<\/item>)/g, '#006f00');
+  wf(join(root, f), s); console.log('green bars', f);
+}
+// Lighten: drop unused Keyboard plugin from native build
+for (const f of ['android/capacitor.settings.gradle', 'android/app/build.gradle', 'android/app/capacitor.build.gradle']) {
+  if (!ex(join(root, f))) continue;
+  let s = rf(join(root, f), 'utf8');
+  const out = s.split('\n').filter((l) => !l.includes('capacitor-keyboard')).join('\n');
+  if (out !== s) { wf(join(root, f), out); console.log('removed keyboard plugin from', f); }
+}
+// Lighten: R8 minify + resource shrinking (release build type only;
+// never the signingConfigs release block injected above)
+edit('android/app/build.gradle', (s) => {
+  let out = s;
+  if (/minifyEnabled\s+false/.test(out)) {
+    out = out.replace(/minifyEnabled\s+false/, 'minifyEnabled true\n            shrinkResources true');
+  } else if (!out.includes('minifyEnabled true')) {
+    out = out.replace(/(buildTypes\s*\{\s*release\s*\{)/, '$1\n            minifyEnabled true\n            shrinkResources true');
+  }
+  return out;
+});
