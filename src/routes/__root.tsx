@@ -127,7 +127,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/images/al-islaam-logo.png", type: "image/png" },
+      { rel: "icon", href: "/favicon.png?v=al-islaam-3", type: "image/png" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=al-islaam-3", sizes: "180x180" },
+      { rel: "manifest", href: "/manifest.json?v=al-islaam-3" },
     ],
   }),
   shellComponent: RootShell,
@@ -157,8 +159,7 @@ const CHUNK_RECOVERY_SCRIPT = `(function(){
 const ADMIN_PWA_SCRIPT = `(function(){
   var h=location.hostname;
   if(h!=='admin.alislaam.app'&&h.indexOf('admin.')!==0)return;
-  var l=document.createElement('link');l.rel='manifest';l.href='/admin-manifest.json?v=2';document.head.appendChild(l);
-  var a=document.createElement('link');a.rel='apple-touch-icon';a.href='/images/al-islaam-logo.png?v=2';document.head.appendChild(a);
+  var l=document.querySelector('link[rel=manifest]');if(!l){l=document.createElement('link');l.rel='manifest';document.head.appendChild(l);}l.href='/admin-manifest.json?v=al-islaam-3';
   [['apple-mobile-web-app-capable','yes'],['mobile-web-app-capable','yes'],['apple-mobile-web-app-title','Al-Islaam Admin'],['apple-mobile-web-app-status-bar-style','black-translucent'],['theme-color','#0f172a']].forEach(function(p){var m=document.createElement('meta');m.name=p[0];m.content=p[1];document.head.appendChild(m);});
   document.title='Al-Islaam Admin';
   window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__adminInstallPrompt=e;});

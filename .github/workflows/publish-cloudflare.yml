@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'public/**'
       - '.github/workflows/publish-cloudflare.yml'
   workflow_dispatch:
 

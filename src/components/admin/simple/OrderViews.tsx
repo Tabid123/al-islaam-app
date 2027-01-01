@@ -1,4 +1,5 @@
-import { OrderButtons } from './shared';
+import { OrderButtons, OrderSourceBadge } from './shared';
+import { classifyOrderSource, orderSourceLabels } from '@/lib/orderSource';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { isNonFinancialOrder } from '@/lib/profit';
@@ -39,19 +40,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="font-bold text-sm">${Number(item.selling_price).toFixed(2)}</span>
           <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${approved ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300' : statusColor}`}>{approved ? 'Approved' : formatVerificationStatus(item.delivery_status || item.status)}</span>
-          {item.payment_source && <span className={`text-[8px] px-1 py-0.5 rounded font-bold ${
-            item.payment_source === 'ussd_online' ? 'bg-blue-100 text-blue-700' :
-            item.payment_source === 'sms_offline' ? 'bg-orange-100 text-orange-700' :
-            item.payment_source === 'auto_topup' ? 'bg-cyan-100 text-cyan-700' :
-            item.payment_source === 'manual' ? 'bg-purple-100 text-purple-700' :
-            'bg-gray-100 text-gray-600'
-          }`}>{
-            item.payment_source === 'ussd_online' ? 'Online' :
-            item.payment_source === 'sms_offline' ? 'Offline' :
-            item.payment_source === 'auto_topup' ? 'AutoTop' :
-            item.payment_source === 'manual' ? 'Manual' :
-            item.payment_source
-          }</span>}
+          <OrderSourceBadge source={classifyOrderSource(item.payment_source)} />
           <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
         </div>
       </button>
@@ -73,12 +62,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
             ...(item.manual_action_at ? [{ icon: Clock, label: isSo ? (item.manual_action_type === 'cancelled' ? 'Waqtiga kansalka' : 'Waqtiga ansixinta') : (item.manual_action_type === 'cancelled' ? 'Cancelled at' : 'Approved at'), value: `${formatDate(item.manual_action_at)} ${formatTime(item.manual_action_at)}`, color: 'text-rose-500' }] : []),
             ...(item.manual_action_email ? [{ icon: User, label: isSo ? 'Qofka qabtay' : 'Action by', value: item.manual_action_email, color: 'text-amber-600' }] : []),
             ...(item.manual_action_note ? [{ icon: Code, label: isSo ? 'Sababta' : 'Reason', value: item.manual_action_note, color: 'text-orange-500' }] : []),
-            ...(item.payment_source ? [{ icon: CreditCard, label: isSo ? 'Nooca' : 'Type', value: 
-              item.payment_source === 'ussd_online' ? 'Online' :
-              item.payment_source === 'sms_offline' ? 'Offline (SMS)' :
-              item.payment_source === 'auto_topup' ? 'Auto Top-Up' :
-              item.payment_source === 'manual' ? 'Manual' :
-              item.payment_source, color: 'text-indigo-500' }] : []),
+            { icon: CreditCard, label: isSo ? 'Nooca' : 'Type', value: orderSourceLabels[classifyOrderSource(item.payment_source)], color: 'text-indigo-500' },
           ]}
           actions={<OrderButtons item={item} actions={actions} isSo={isSo} />}
         />
@@ -425,7 +409,7 @@ export const ScheduledOrdersView = ({ isSo }: { isSo: boolean }) => {
                 </button>
                 {isExpanded && (
                   <InvoiceAccordionContent
-                    isSo={isSo} id={item.id} notes={item.delivery_notes}
+                    isSo={isSo} id={item.id} orderId={item.id} retryResult={{ status: item.delivery_status, response: item.delivery_notes, at: item.delivered_at || item.updated_at }} notes={item.delivery_notes}
                     rows={[
                       { icon: Calendar, label: isSo ? 'Waqtiga la qorsheeyay' : 'Scheduled for', value: when ? `${formatDate(when.toISOString())} ${formatTime(when.toISOString())}` : '-', color: 'text-indigo-500' },
                       { icon: Package, label: 'Package', value: item.package_name, color: 'text-purple-500' },

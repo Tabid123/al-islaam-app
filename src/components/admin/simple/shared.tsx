@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { canResendOrder, resendNeedsExtraConfirmation, type ResendableOrder } from '@/lib/adminOrderResend';
+import { orderSourceLabels, orderSourceOptions, type OrderSource, type OrderSourceFilter } from '@/lib/orderSource';
 import { supabase } from '@/integrations/supabase/client';
 import {
   ShieldCheck, Search, Loader2, Upload, DollarSign, Calendar, Phone, Hash, FileText, Clock,
@@ -77,6 +79,27 @@ export const FilterRow = ({ filters, activeKey, onSelect, activeColor = 'bg-purp
   </div>
 );
 
+export const OrderSourceBadge = ({ source }: { source: OrderSource }) => (
+  <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${{
+    online: 'bg-blue-100 text-blue-700', offline: 'bg-orange-100 text-orange-700',
+    autotop: 'bg-cyan-100 text-cyan-700', manual: 'bg-purple-100 text-purple-700',
+    unknown: 'bg-gray-100 text-gray-600',
+  }[source]}`}>{orderSourceLabels[source]}</span>
+);
+export const OrderSourceFilters = ({ value, onChange, isSo }: {
+  value: OrderSourceFilter; onChange: (source: OrderSourceFilter) => void; isSo: boolean;
+}) => (
+  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-[11px]">
+    <span className="shrink-0 text-gray-500">{isSo ? 'Isha:' : 'Source:'}</span>
+    {orderSourceOptions.map(source => (
+      <button key={source} type="button" aria-pressed={value === source} onClick={() => onChange(source)}
+        className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-medium ${value === source ? 'bg-purple-600 text-white' : 'border bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+        {source === 'all' ? (isSo ? 'Dhammaan' : 'All') : orderSourceLabels[source]}
+      </button>
+    ))}
+  </div>
+);
+
 // ========== SEARCH INPUT ==========
 export const SearchInput = ({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) => (
   <div className="relative">
@@ -134,29 +157,43 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
   orderId?: string | null; isSo: boolean;
   result?: { status?: string | null; response?: string | null; at?: string | null } | null;
 }) => {
-  const [entries, setEntries] = useState<{ id: string; requested_at: string; requested_by: string; requested_email: string | null; result_status: string | null; result_response: string | null; result_at: string | null }[]>([]);
+  type AuditEntry = { id: string; requested_at: string; requested_by: string; requested_email: string | null; previous_status?: string | null; previous_response?: string | null; previous_result_at?: string | null; result_status: string | null; result_response: string | null; result_at: string | null };
+  const [audit, setAudit] = useState<{ entries: AuditEntry[]; count: number } | null>(null);
+  const [auditError, setAuditError] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    setEntries([]);
+    setAudit(null);
+    setAuditError(false);
     if (!orderId) return;
     const load = async () => {
-      const { data, error } = await (supabase as any).from('admin_order_retry_audit')
-        .select('id,requested_at,requested_by,requested_email,result_status,result_response,result_at').eq('order_id', orderId)
-        .order('requested_at', { ascending: true }).limit(20);
-      if (!cancelled && !error) setEntries(data || []);
+      const { data, count, error } = await (supabase as any).from('admin_order_retry_audit')
+        .select('id,requested_at,requested_by,requested_email,previous_status,previous_response,previous_result_at,result_status,result_response,result_at', { count: 'exact' }).eq('order_id', orderId)
+        .order('requested_at', { ascending: false }).order('id', { ascending: false }).limit(20);
+      if (cancelled) return;
+      if (error) { setAuditError(true); return; }
+      setAuditError(false);
+      setAudit({ entries: (data || []).reverse(), count: count ?? (data || []).length });
     };
     const refresh = (event: Event) => { if ((event as CustomEvent).detail === orderId) void load(); };
     void load();
+    const channel = supabase.channel(`retry-audit-${orderId}-${Math.random()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_order_retry_audit', filter: `order_id=eq.${orderId}` }, () => void load())
+      .subscribe();
     window.addEventListener('admin-order-retry-recorded', refresh);
-    return () => { cancelled = true; window.removeEventListener('admin-order-retry-recorded', refresh); };
-  }, [orderId]);
-  if (!entries.length) return null;
+    return () => { cancelled = true; window.removeEventListener('admin-order-retry-recorded', refresh); void supabase.removeChannel(channel); };
+  }, [orderId, result?.status, result?.at]);
+  if (!orderId) return null;
+  if (auditError) return <p className="mt-2 text-xs text-red-600">{isSo ? 'Tirada dib u dirista lama soo qaadi karin' : 'Could not load resend count'}</p>;
+  if (!audit) return <p className="mt-2 text-xs text-gray-400">{isSo ? 'Tirada dib u dirista: ...' : 'Resend count: ...'}</p>;
+  const { entries, count } = audit;
   const fmt = (value: string) => new Date(value).toLocaleString('en-GB', {
     timeZone: 'Africa/Mogadishu', day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   });
   return (
     <div className="mt-2 space-y-2">
+      <div className="flex items-center justify-between rounded-lg bg-orange-50 dark:bg-orange-950/20 px-2.5 py-2 text-xs font-semibold text-orange-700 dark:text-orange-300"><span>{isSo ? 'Inta jeer dib loo diray' : 'Resend count'}</span><span>{count} {isSo ? 'jeer' : 'times'}</span></div>
+      {count > entries.length && <p className="text-xs text-gray-500">{isSo ? '20-kii ugu dambeeyay' : 'Latest 20 attempts'}</p>}
       {entries.map((entry, i) => {
         const isLatest = i === entries.length - 1;
         const own = entry.result_status
@@ -164,10 +201,11 @@ export const OrderRetryAudit = ({ orderId, isSo, result }: {
           : isLatest ? result : null;
         return (
           <ResendCard key={entry.id}
-            title={isSo ? `Dib u dir ${i + 2}aad` : `Resend #${i + 2}`}
+            title={isSo ? `Dib u dir #${count - entries.length + i + 1}` : `Resend #${count - entries.length + i + 1}`}
             status={own?.status}>
             <InvoiceRow icon={Clock} label={isSo ? 'Waqtiga Dib u Dirka' : 'Resent at'} value={fmt(entry.requested_at)} color="text-orange-500" />
             <InvoiceRow icon={User} label={isSo ? 'Qofka Dib u Diray' : 'Resent by'} value={entry.requested_email || entry.requested_by} color="text-amber-600" />
+            {entry.previous_status && <div className="text-xs text-gray-600 dark:text-gray-300">{isSo ? 'Natiijadii hore' : 'Previous result'}: {formatVerificationStatus(entry.previous_status)}{entry.previous_response ? ` · ${formatDeliveryMessage(entry.previous_response)}` : ''}</div>}
             {own?.status && (
               <div className="pt-1 border-t border-orange-200/70 dark:border-orange-800/70 space-y-0.5">
                 <InvoiceRow icon={CheckCircle} label={isSo ? 'Natiijada Dib u Dirka' : 'Resend result'} value={formatVerificationStatus(own.status)} color="text-green-600" />
@@ -229,9 +267,9 @@ export const InvoiceAccordionContent = ({ rows, notes, id, actions, isSo, orderI
 };
 
 // ========== ACTION BUTTON ==========
-export const ActionBtn = ({ onClick, icon: Icon, label, variant = 'default' }: {
+export const ActionBtn = ({ onClick, icon: Icon, label, variant = 'default', disabled = false }: {
   onClick: () => void; icon: any; label: string;
-  variant?: 'default' | 'danger' | 'success' | 'warning';
+  variant?: 'default' | 'danger' | 'success' | 'warning'; disabled?: boolean;
 }) => {
   const colors = {
     default: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
@@ -240,7 +278,7 @@ export const ActionBtn = ({ onClick, icon: Icon, label, variant = 'default' }: {
     warning: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
   };
   return (
-    <button onClick={onClick} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all active:scale-95 ${colors[variant]}`}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${colors[variant]}`}>
       <Icon className="w-3 h-3" /> {label}
     </button>
   );
@@ -333,8 +371,9 @@ export const useOrderActions = (
   const [pending, setPending] = useState<{ ids: string[]; type: 'cancelled' | 'approved'; failedOnly?: boolean; complete?: boolean } | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const [retryTarget, setRetryTarget] = useState<{ ids: string[]; phone: string; failedOnly?: boolean } | null>(null);
+  const [retryTarget, setRetryTarget] = useState<{ ids: string[]; phone: string; failedOnly?: boolean; order?: ResendableOrder; acknowledged?: boolean } | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const retryLock = useRef(false);
 
   const cancelOrder = (id: string) => { setReason(''); setPending({ ids: [id], type: 'cancelled' }); };
   const markDelivered = (id: string) => { setReason(''); setPending({ ids: [id], type: 'approved' }); };
@@ -404,8 +443,10 @@ export const useOrderActions = (
     setPending(null);
   };
 
-  const retryDelivery = (id: string, phone?: string) => {
-    setRetryTarget({ ids: [id], phone: phone || '' });
+  const retryDelivery = (order: ResendableOrder) => {
+    if (!canResendOrder(order) || !order.id) return;
+    if (!order.updated_at) { toast.error(isSo ? 'Fadlan bogga cusbooneysii' : 'Refresh the page first'); return; }
+    setRetryTarget({ ids: [order.id], phone: order.receiver_phone || '', order, acknowledged: false });
   };
   const retryFailedOrders = (ids: string[], phone?: string) => {
     const unique = [...new Set(ids)];
@@ -414,53 +455,50 @@ export const useOrderActions = (
   };
 
   const confirmRetry = async () => {
-    if (!retryTarget) return;
+    if (!retryTarget || retryLock.current) return;
+    const { ids, failedOnly, order, acknowledged } = retryTarget;
+    if (order && resendNeedsExtraConfirmation(order.delivery_status) && !acknowledged) return;
+    retryLock.current = true;
     setRetrying(true);
-    const { ids, failedOnly } = retryTarget;
-    if (failedOnly) {
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData?.user) {
-        setRetrying(false);
-        toast.error(isSo ? 'Fadlan dib u gal admin-ka' : 'Please sign in again');
-        return;
-      }
-    }
     const changed = new Set<string>();
     let firstError = '';
-    // A status-only update cannot reset a failed device queue.
-    const { data: rows, error } = await supabase.from('orders')
-      .select('id, receiver_phone').in('id', ids).eq('delivery_status', 'failed');
-    if (error) { setRetrying(false); toast.error(error.message); return; }
-    if ((rows || []).length < ids.length) {
-      firstError = isSo
-        ? 'Xaaladda dalabku way is beddeshay; bogga cusbooneysii oo mar kale isku day.'
-        : 'The order status has changed; refresh the page and try again.';
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData?.user) throw new Error(isSo ? 'Fadlan dib u gal admin-ka' : 'Please sign in again');
+      const { data: rows, error } = await supabase.from('orders')
+        .select('id, receiver_phone, status, delivery_status, updated_at').in('id', ids);
+      if (error) throw error;
+      for (const row of rows || []) {
+        if (!canResendOrder(row) || (failedOnly && row.delivery_status !== 'failed') ||
+            (order && (row.delivery_status !== order.delivery_status || !order.updated_at || row.updated_at !== order.updated_at))) {
+          firstError ||= isSo ? 'Xaaladda dalabku way is beddeshay; bogga cusbooneysii' : 'Order changed; refresh the page';
+          continue;
+        }
+        const phone = (ids.length === 1 && retryTarget.phone || row.receiver_phone || '').replace(/\D/g,'').replace(/^252(?=\d{9}$)/,'');
+        const result = await (supabase as any).rpc('admin_confirmed_resend', {
+          p_order_id: row.id, p_receiver_phone: phone,
+          p_expected_status: row.delivery_status, p_expected_updated_at: row.updated_at,
+        });
+        if (result.data?.success && result.data.queue_id) changed.add(row.id);
+        else firstError ||= result.error?.message || result.data?.message || '';
+      }
+    } catch (error) {
+      firstError = error instanceof Error ? error.message : String(error);
+    } finally {
+      retryLock.current = false;
+      setRetrying(false);
+      setRetryTarget(null);
     }
-    for (const row of rows || []) {
-      const phone = (ids.length === 1 && retryTarget.phone || row.receiver_phone || '').replace(/\D/g,'').replace(/^252(?=\d{9}$)/,'');
-      const result = await (supabase as any).rpc('admin_retry_existing_order', {
-        p_order_id: row.id, p_receiver_phone: phone,
-      });
-      if (result.data?.success && result.data.queue_id) changed.add(row.id);
-      else if (!firstError) firstError = result.error?.message || '';
-    }
-    setRetrying(false);
-    setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
-    setRetryTarget(null);
     if (changed.size) {
+      setOrders(prev => prev.map(o => changed.has(o.id) ? { ...o, delivery_status: 'pending', status: 'paid', delivered_at: null, updated_at: null } : o));
       if (failedOnly) onFailedOrdersChanged?.([...changed]);
       changed.forEach(id => window.dispatchEvent(new CustomEvent('admin-order-retry-recorded', { detail: id })));
       toast.success(isSo ? `${changed.size} dalab dib u diris ayaa loo gudbiyay` : `${changed.size} order(s) queued for resend`);
     }
     if (changed.size < ids.length) {
       const unchanged = ids.length - changed.size;
-      if (firstError) {
-        toast.error(ids.length === 1
-          ? firstError
-          : isSo ? `${unchanged} dalab lama bedelin: ${firstError}` : `${unchanged} order(s) not changed: ${firstError}`);
-      } else {
-        toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
-      }
+      if (firstError) toast.error(ids.length === 1 ? firstError : isSo ? `${unchanged} dalab lama bedelin: ${firstError}` : `${unchanged} order(s) not changed: ${firstError}`);
+      else toast.warning(isSo ? 'Qaar lama bedelin; xaaladdooda ama fasaxooda ayaa is bedelay.' : 'Some orders were not changed; their status or permissions may have changed.');
     }
   };
 
@@ -521,9 +559,17 @@ export const useOrderActions = (
             : <>{isSo ? 'Ma hubtaa inaad dalabkan u dirayso' : 'Are you sure you want to resend this order to'}{' '}
               <span className="font-bold">{retryTarget.phone ? `+252${retryTarget.phone}` : ''}</span>?</>}
         </p>
+        <p className="text-xs text-gray-500">{isSo ? 'Isla dalabkan ayaa dib loo dirayaa. Lacag cusub lagama qaadayo macmiilka.' : 'The same order is resent. No new customer payment is taken.'}</p>
+        {retryTarget.order?.package_name && <p className="text-sm font-semibold">{retryTarget.order.package_name}</p>}
+        {retryTarget.order && resendNeedsExtraConfirmation(retryTarget.order.delivery_status) && (
+          <label className="flex gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+            <input type="checkbox" checked={!!retryTarget.acknowledged} disabled={retrying} onChange={e => setRetryTarget({...retryTarget, acknowledged: e.target.checked})} />
+            {isSo ? 'Waan xaqiijiyay natiijadii hore. Xirmadu mar labaad ayay gaari kartaa macmiilka, shirkaddana kharash kale ayaa ka bixi kara.' : 'I checked the previous result. Resending can deliver another bundle and incur another carrier cost.'}
+          </label>
+        )}
         {retryTarget.ids.length === 1 && retryTarget.phone !== undefined && (
           <input aria-label={isSo ? 'Qaataha' : 'Receiver'} type="tel" value={retryTarget.phone}
-            disabled={retrying} className="w-full p-2 border rounded-lg bg-transparent"
+            disabled={retrying || (!!retryTarget.order && resendNeedsExtraConfirmation(retryTarget.order.delivery_status))} className="w-full p-2 border rounded-lg bg-transparent"
             onChange={e => setRetryTarget({...retryTarget, phone: e.target.value})} />
         )}
         <div className="flex gap-2">
@@ -531,7 +577,7 @@ export const useOrderActions = (
             className="flex-1 py-2 rounded-lg text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
             {isSo ? 'Maya' : 'No'}
           </button>
-          <button disabled={retrying} onClick={confirmRetry}
+          <button disabled={retrying || (!!retryTarget.order && resendNeedsExtraConfirmation(retryTarget.order.delivery_status) && !retryTarget.acknowledged)} onClick={confirmRetry}
             className="flex-1 py-2 rounded-lg text-sm font-semibold text-white bg-amber-600 disabled:opacity-60">
             {retrying ? '...' : (isSo ? 'Haa, dir' : 'Yes, send')}
           </button>
@@ -583,17 +629,18 @@ export const ProviderFilterRow = ({ providers, activeId, onSelect, activeColor =
 
 
 export function OrderButtons({item, actions, isSo}: {
-  item: {id?: string; status: string | null; delivery_status: string | null; receiver_phone?: string};
+  item: ResendableOrder;
   actions: ReturnType<typeof useOrderActions>; isSo: boolean;
 }) {
   const {id, status, delivery_status} = item;
   if (!id || !['paid','completed','payment_confirmed','failed'].includes(status || '')) return null;
   const failed = delivery_status === 'failed';
-  if (!failed && delivery_status !== 'pending') return null;
+  const pending = delivery_status === 'pending';
+  const resend = canResendOrder(item);
   return <>
-    {failed && <ActionBtn onClick={() => actions.retryFailedOrders([id], item.receiver_phone)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
-    <ActionBtn onClick={() => failed ? actions.completeFailedOrders([id]) : actions.markDelivered(id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Complete'} variant="success" />
+    {resend && <ActionBtn onClick={() => actions.retryDelivery(item)} icon={RotateCcw} label={isSo ? 'Dib u Dir' : 'Resend'} variant="warning" />}
+    {(failed || pending) && <ActionBtn onClick={() => failed ? actions.completeFailedOrders([id]) : actions.markDelivered(id)} icon={CheckCircle} label={isSo ? 'Dhamee' : 'Complete'} variant="success" />}
     {failed && <ActionBtn onClick={() => actions.approveFailedOrders([id])} icon={ShieldCheck} label="Approve" />}
-    <ActionBtn onClick={() => failed ? actions.cancelFailedOrders([id]) : actions.cancelOrder(id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />
+    {(failed || pending) && <ActionBtn onClick={() => failed ? actions.cancelFailedOrders([id]) : actions.cancelOrder(id)} icon={XCircle} label={isSo ? 'Kansal' : 'Cancel'} variant="danger" />}
   </>;
 }

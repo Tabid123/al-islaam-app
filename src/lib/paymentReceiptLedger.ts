@@ -6,7 +6,7 @@ export type ReceiptRow = {
   sender_phone?: string; receiver_sim?: string | null; created_at: string | null; paymentProvider?: string;
   sms_body?: string | null; admin_notes?: string | null; matching_strategy?: string | null;
   order: { id?: string; delivery_notes?: string | null; status: string | null; delivery_status: string | null;
-    receiver_phone?: string; package_name?: string; accounting_excluded?: boolean; manual_action_type?: string | null; manual_action_at?: string | null; manual_action_note?: string | null; manual_action_email?: string | null; provider?: { provider_name: string } | null } | null;
+    receiver_phone?: string; package_name?: string; payment_source?: string | null; delivered_at?: string | null; updated_at?: string | null; accounting_excluded?: boolean; manual_action_type?: string | null; manual_action_at?: string | null; manual_action_note?: string | null; manual_action_email?: string | null; provider?: { provider_name: string } | null } | null;
 };
 
 export const mogadishuDate = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
@@ -77,6 +77,18 @@ export async function loadReceiptLedger(period: ReceiptPeriod, date?: string, de
     if (page.length < size) break;
   }
   if (details && rows.length) {
+    const orderIds = [...new Set(rows.flatMap(row => row.order?.id ? [row.order.id] : []))];
+    const sources = new Map<string, { payment_source: string | null; delivered_at: string | null; updated_at: string | null }>();
+    for (let offset = 0; offset < orderIds.length; offset += 100) {
+      const { data, error } = await supabase.from('orders').select('id,payment_source,delivered_at,updated_at').in('id', orderIds.slice(offset, offset + 100));
+      if (error) throw error;
+      for (const order of data || []) sources.set(order.id, order);
+    }
+    for (const row of rows) {
+      const order = row.order?.id && sources.get(row.order.id);
+      if (order && row.order) Object.assign(row.order, order);
+    }
+
     const { data: providers } = await supabase.from('payment_providers_config').select('provider_name,payment_number');
     const phoneKey = (value: string | null | undefined) => {
       const digits = (value || '').replace(/\D/g, '');

@@ -319,16 +319,16 @@ const ProviderSelection = () => {
             <button 
               onClick={handleOfflineModeClick}
               style={{ minHeight: '96px' }}
-              className={`relative w-full rounded-xl p-2 flex flex-col items-center justify-between bg-accent transition-all duration-200 active:scale-[0.97] ${
-                isReallyOnline === false ? 'animate-bounce ring-2 ring-accent shadow-lg' : ''
+              className={`relative w-full rounded-xl p-2 flex flex-col items-center justify-between bg-primary transition-all duration-200 active:scale-[0.97] ${
+                isReallyOnline === false ? 'animate-bounce ring-2 ring-primary shadow-lg' : ''
               }`}
             >
               <div className="flex-1 w-full flex items-center justify-center">
                 <div className="w-10 h-10 bg-white/25 rounded-full flex items-center justify-center">
-                  <WifiOff className="w-5 h-5 text-accent-foreground" />
+                  <WifiOff className="w-5 h-5 text-primary-foreground" />
                 </div>
               </div>
-              <span className="text-accent-foreground font-medium text-[13px] pb-0.5">Offline Mode</span>
+              <span className="text-primary-foreground font-medium text-[13px] pb-0.5">Offline Mode</span>
             </button>
           </div>
         </div>
@@ -348,16 +348,15 @@ const ProviderSelection = () => {
       <button
         onClick={() => setShowContactSheet(!showContactSheet)}
         className={`fixed bottom-24 right-4 z-50 w-14 h-14 rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-all duration-300 ${
-          showContactSheet ? 'bg-destructive' : ''
+          showContactSheet ? 'bg-destructive' : 'bg-primary'
         }`}
-        style={!showContactSheet ? { background: 'linear-gradient(135deg, hsl(var(--accent)), hsl(262 90% 45%))' } : {}}
       >
         {showContactSheet ? (
           <X className="w-7 h-7 text-white" />
         ) : (
           <>
             <Headphones className="w-6 h-6 text-white" />
-            <span className="absolute -top-1 -right-1 bg-accent text-accent-foreground text-[10px] font-extrabold rounded-full w-5 h-5 flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 bg-primary-foreground text-primary text-[10px] font-extrabold rounded-full w-5 h-5 flex items-center justify-center">
               24
             </span>
           </>

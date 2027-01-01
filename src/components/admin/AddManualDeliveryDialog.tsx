@@ -756,16 +756,16 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
             </div>
           )}
 
-          {/* Receiver Phone */}
-          <div className="space-y-2">
-            <Label>{language === 'so' ? 'Numberka Qaataha' : 'Receiver Phone'}</Label>
-            <Input type="tel" placeholder="61XXXXXXX" value={receiverPhone} onChange={(e) => setReceiverPhone(e.target.value)} />
-          </div>
-
           {/* Sender Phone (Optional) */}
           <div className="space-y-2">
             <Label>{language === 'so' ? 'Numberka Macmiilka (ikhtiyaari)' : 'Customer Phone (optional)'}</Label>
             <Input type="tel" placeholder="61XXXXXXX" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} />
+          </div>
+
+          {/* Receiver Phone */}
+          <div className="space-y-2">
+            <Label>{language === 'so' ? 'Numberka Loo Diraha' : 'Receiver Phone'}</Label>
+            <Input type="tel" placeholder="61XXXXXXX" value={receiverPhone} onChange={(e) => setReceiverPhone(e.target.value)} />
           </div>
 
           {/* Delivery Date — Record Only mode only */}
