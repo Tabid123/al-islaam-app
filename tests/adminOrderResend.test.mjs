@@ -71,3 +71,9 @@ test('confirmed resend checks authorization, order version and active delivery b
   assert.doesNotMatch(migration, /INSERT INTO public\.(orders|payment_receipts|waafipay_transactions)/);
   assert.match(migration, /REVOKE ALL ON FUNCTION public.admin_confirmed_resend.*FROM PUBLIC,anon/);
 });
+
+test('confirmed resend may insert the three original-result fields without granting unrestricted audit writes', () => {
+  const migration = read('supabase/migrations/20270101155226_admin_resend_audit_column_grants.sql');
+  assert.match(migration, /GRANT INSERT \(previous_status, previous_response, previous_result_at\)\s+ON TABLE public\.admin_order_retry_audit TO authenticated;/);
+  assert.doesNotMatch(migration, /GRANT (?:ALL|INSERT\s+ON|UPDATE|DELETE)|DISABLE ROW LEVEL SECURITY|TO anon/);
+});
