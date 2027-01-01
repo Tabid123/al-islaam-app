@@ -264,7 +264,7 @@ for (const d of readdirSync(resDir)) {
     const f = join(resDir, d, fn);
     if (!ex(f)) continue;
     let t = rf(f, 'utf8');
-    t = t.replace(/<item name="android:(statusBarColor|navigationBarColor|windowBackground|windowSplashScreenBackground)">[^<]*<\/item>/g, '');
+    t = t.replace(/<item name="(android:)?(statusBarColor|navigationBarColor|windowBackground|windowSplashScreenBackground|postSplashScreenTheme)">[^<]*<\/item>/g, '');
     const items = '<item name="android:statusBarColor">#008000</item><item name="android:navigationBarColor">#008000</item><item name="android:windowBackground">#008000</item><item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item>';
     t = t.replace(/(<style name="AppTheme[^"]*"[^>]*>)/g, '$1' + items);
     wf(f, t); console.log('green theme', d, fn);
@@ -280,7 +280,6 @@ wf(join(resDir, 'values-v31/styles.xml'), `<?xml version="1.0" encoding="utf-8"?
         <item name="android:navigationBarColor">#008000</item>
         <item name="android:windowSplashScreenBackground">#008000</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="android:postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>
 `);
