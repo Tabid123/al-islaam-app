@@ -263,13 +263,13 @@ public class MainActivity extends BridgeActivity {
             if (System.currentTimeMillis() - splashStartMs > 6000) { dismissSplash(view); return; }
             String js = "(function(){"
                 + "var spin=document.querySelector('.animate-spin');"
-                + "var img=document.querySelector('img[alt=\"Al-islaam Data\"]');"
+                + "var img=document.querySelector('img[alt=\\\"Al-islaam Data\\\"]');"
                 + "if(spin&&img)return 'websplash';"
                 + "if(document.querySelector('header')||document.querySelector('input')||document.querySelector('div.fixed.bottom-0'))return 'home';"
                 + "return '';})()";
             view.evaluateJavascript(js, value -> {
                 if (splashDismissed) return;
-                String state = value == null ? "" : value.replace("\"", "");
+                String state = value == null ? "" : value.replace("\\\"", "");
                 boolean ready = "home".equals(state)
                     || ("websplash".equals(state) && onlineAtStart);
                 if (ready) dismissSplash(view);
