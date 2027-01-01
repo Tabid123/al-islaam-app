@@ -285,3 +285,184 @@ for d in os.listdir(base):
 print('icons quantized')
 `);
 console.log('optimize-images.py written');
+
+// --- Firebase FCM notifications + Al-Islaam notification icon ---
+// google-services.json: NEVER invented here. Checked existing files are for
+// other packages (com.iftin.internet / com.iftin.* resellers), NOT
+// com.alislaam.data, so they are deliberately NOT used. When Saabir provides
+// the correct file, put it at repo root google-services.json (or set
+// GOOGLE_SERVICES_JSON_BASE64 secret + pass it in the workflow env); this
+// script validates the package and copies it to android/app/. Until then the
+// app builds and runs normally, FCM token fetch is guarded and just logs.
+{
+  const dest = join(root, 'android/app/google-services.json');
+  let raw = null;
+  if (process.env.GOOGLE_SERVICES_JSON_BASE64) {
+    raw = Buffer.from(process.env.GOOGLE_SERVICES_JSON_BASE64, 'base64').toString('utf8');
+  } else if (ex(join(root, 'google-services.json'))) {
+    raw = rf(join(root, 'google-services.json'), 'utf8');
+  }
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const pkgs = (parsed.client || []).map(
+        (c) => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name
+      );
+      if (pkgs.includes('com.alislaam.data')) {
+        wf(dest, raw);
+        console.log('google-services.json copied (package com.alislaam.data verified)');
+      } else {
+        console.log('WARNING google-services.json package mismatch, NOT copied:', pkgs.join(','));
+      }
+    } catch (e) {
+      console.log('WARNING google-services.json invalid JSON, NOT copied');
+    }
+  } else {
+    console.log('WARNING no google-services.json for com.alislaam.data yet - FCM wired but inactive until provided');
+  }
+}
+// Notification status-bar icon: white Al-Islaam logo silhouette (all densities)
+for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+  decodeAsset('ic_stat_al_islaam-' + d + '.png', 'android/app/src/main/res/drawable-' + d + '/ic_stat_al_islaam.png');
+}
+// Notification accent colour resource
+{
+  const colorsPath = join(resDir, 'values/colors.xml');
+  let colors = ex(colorsPath) ? rf(colorsPath, 'utf8') : '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n';
+  if (!colors.includes('al_islaam_notification_color')) {
+    colors = colors.replace('</resources>', '    <color name="al_islaam_notification_color">#008000</color>\n</resources>');
+    wf(colorsPath, colors);
+  }
+  console.log('notification colour written');
+}
+// FirebaseMessagingService: shows notification with Al-Islaam logo icon
+const messagingService = [
+  'package com.alislaam.data;',
+  '',
+  'import android.app.NotificationChannel;',
+  'import android.app.NotificationManager;',
+  'import android.app.PendingIntent;',
+  'import android.content.Context;',
+  'import android.content.Intent;',
+  'import android.content.SharedPreferences;',
+  'import android.graphics.BitmapFactory;',
+  'import android.os.Build;',
+  'import androidx.core.app.NotificationCompat;',
+  'import com.google.firebase.messaging.FirebaseMessagingService;',
+  'import com.google.firebase.messaging.RemoteMessage;',
+  'import java.util.Map;',
+  '',
+  'public class AlIslaamMessagingService extends FirebaseMessagingService {',
+  '    public static final String CHANNEL_ID = "al_islaam_default";',
+  '',
+  '    public static void ensureChannel(Context ctx) {',
+  '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {',
+  '            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);',
+  '            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {',
+  '                NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Al-Islaam Data", NotificationManager.IMPORTANCE_HIGH);',
+  '                ch.setDescription("Al-Islaam Data notifications");',
+  '                nm.createNotificationChannel(ch);',
+  '            }',
+  '        }',
+  '    }',
+  '',
+  '    @Override',
+  '    public void onNewToken(String token) {',
+  '        SharedPreferences prefs = getSharedPreferences("al_islaam_push", MODE_PRIVATE);',
+  '        prefs.edit().putString("fcm_token", token).apply();',
+  '    }',
+  '',
+  '    @Override',
+  '    public void onMessageReceived(RemoteMessage message) {',
+  '        ensureChannel(this);',
+  '        String title = "Al-Islaam Data";',
+  '        String body = "";',
+  '        String url = null;',
+  '        if (message.getNotification() != null) {',
+  '            if (message.getNotification().getTitle() != null) title = message.getNotification().getTitle();',
+  '            if (message.getNotification().getBody() != null) body = message.getNotification().getBody();',
+  '        }',
+  '        Map<String, String> data = message.getData();',
+  '        if (data != null) {',
+  '            if (data.containsKey("title")) title = data.get("title");',
+  '            if (data.containsKey("body")) body = data.get("body");',
+  '            if (data.containsKey("url")) url = data.get("url");',
+  '        }',
+  '        Intent intent = new Intent(this, MainActivity.class);',
+  '        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);',
+  '        if (url != null) intent.putExtra("al_islaam_url", url);',
+  '        PendingIntent pending = PendingIntent.getActivity(this, 0, intent,',
+  '            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);',
+  '        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)',
+  '            .setSmallIcon(R.drawable.ic_stat_al_islaam)',
+  '            .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))',
+  '            .setColor(0xFF008000)',
+  '            .setContentTitle(title)',
+  '            .setContentText(body)',
+  '            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))',
+  '            .setPriority(NotificationCompat.PRIORITY_HIGH)',
+  '            .setAutoCancel(true)',
+  '            .setContentIntent(pending);',
+  '        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);',
+  '        if (nm != null) nm.notify((int) System.currentTimeMillis(), builder.build());',
+  '    }',
+  '}',
+  ''
+].join('\n');
+wf(join(javaDir, 'AlIslaamMessagingService.java'), messagingService);
+console.log('wrote AlIslaamMessagingService.java');
+// MainActivity: notification permission (Android 13+) + FCM token (guarded,
+// no crash without google-services.json) + token exposed to the web app
+edit('android/app/src/main/java/com/alislaam/data/MainActivity.java', (s) => {
+  let out = s;
+  out = out.replace(
+    'import android.os.Bundle;',
+    'import android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport android.os.Bundle;\nimport android.util.Log;'
+  );
+  out = out.replace(
+    'getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);',
+    'getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);\n        AlIslaamMessagingService.ensureChannel(this);\n        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n        try {\n            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()\n                .addOnCompleteListener(task -> {\n                    if (task.isSuccessful() && task.getResult() != null) {\n                        getSharedPreferences("al_islaam_push", MODE_PRIVATE).edit().putString("fcm_token", task.getResult()).apply();\n                        Log.i("AlIslaamPush", "FCM token ready");\n                    } else {\n                        Log.w("AlIslaamPush", "FCM token unavailable (google-services.json for com.alislaam.data needed)");\n                    }\n                });\n        } catch (Exception e) {\n            Log.w("AlIslaamPush", "Firebase not configured yet: " + e.getMessage());\n        }'
+  );
+  // Expose token to web app (localStorage + window var) on every page load
+  out = out.replace(
+    'private void injectGreen(WebView view) {',
+    'private void injectGreen(WebView view) {\n        try {\n            String token = getSharedPreferences("al_islaam_push", MODE_PRIVATE).getString("fcm_token", null);\n            if (token != null) {\n                view.evaluateJavascript("(function(){try{localStorage.setItem(\'al_islaam_fcm_token\',\'" + token + "\');window.__AL_ISLAAM_FCM_TOKEN__=\'" + token + "\';}catch(e){}})()", null);\n            }\n        } catch (Exception ignored) {}'
+  );
+  return out;
+});
+// AndroidManifest: permission + FCM service + default icon/colour/channel
+edit('android/app/src/main/AndroidManifest.xml', (s) => {
+  let out = s;
+  if (!out.includes('POST_NOTIFICATIONS')) {
+    out = out.replace('<application', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application');
+  }
+  if (!out.includes('AlIslaamMessagingService')) {
+    const svc = '        <service android:name=".AlIslaamMessagingService" android:exported="false">\n'
+      + '            <intent-filter>\n'
+      + '                <action android:name="com.google.firebase.MESSAGING_EVENT" />\n'
+      + '            </intent-filter>\n'
+      + '        </service>\n'
+      + '        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_al_islaam" />\n'
+      + '        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/al_islaam_notification_color" />\n'
+      + '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="al_islaam_default" />\n';
+    out = out.replace('</application>', svc + '    </application>');
+  }
+  return out;
+});
+// Gradle: Firebase Messaging dependency (Capacitor template already applies
+// google-services plugin conditionally when android/app/google-services.json
+// exists). No push plugin needed - native service above is lighter.
+edit('android/app/build.gradle', (s) => {
+  if (s.includes('firebase-messaging')) return s;
+  return s + "\n// AL-ISLAAM FCM\ndependencies {\n    implementation platform('com.google.firebase:firebase-bom:33.7.0')\n    implementation 'com.google.firebase:firebase-messaging'\n}\n";
+});
+// ProGuard keeps for Firebase
+{
+  const pg = join(root, 'android/app/proguard-rules.pro');
+  const rules = ex(pg) ? rf(pg, 'utf8') : '';
+  if (!rules.includes('AL-ISLAAM FCM KEEPS')) {
+    wf(pg, rules + '\n# AL-ISLAAM FCM KEEPS\n-keep class com.google.firebase.** { *; }\n-keep class com.google.android.gms.** { *; }\n-dontwarn com.google.firebase.**\n-dontwarn com.google.android.gms.**\n');
+    console.log('firebase proguard keeps written');
+  }
+}
+console.log('FCM notifications wired (icon=Al-Islaam logo, channel=al_islaam_default)');
