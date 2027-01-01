@@ -55,7 +55,8 @@ public class MainActivity extends BridgeActivity {
     private static final String OFFLINE_URL = "https://localhost/index.html";
     private boolean fallbackShown = false;
     private volatile boolean forceOffline = false;
-    private boolean contentShown = false;
+    private boolean updateCheckDone = false;
+    private boolean updateReloadDone = false;
     private Map<String, String[]> seedIndex = null;
     // Realtime connectivity (reference: Xirmo native Storefront.kt):
     // registerDefaultNetworkCallback + onAvailable/onLost/onCapabilitiesChanged.
@@ -77,33 +78,33 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = bridge.getWebView();
         webView.setBackgroundColor(Color.parseColor("#008000"));
-        // Native splash -> web splash -> home only. The WebView (and the
-        // invisible green shell bridge) stays hidden behind the green
-        // window until real page content is on screen: no white page,
-        // no "Waa furmayaa" page.
-        webView.setVisibility(View.INVISIBLE);
+        // Native splash -> web splash -> home ONLY. No shell/bridge page
+        // (capacitor.config server.url loads the live site directly), no
+        // invisible WebView, no green/white blank splash in between.
+        // The WebView is visible from the first frame.
         WebSettings settings = webView.getSettings();
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        // Cache mode follows REAL connectivity (see applyConnectivity):
-        // online = LOAD_DEFAULT (fresh live site, instant updates),
-        // offline = LOAD_CACHE_ELSE_NETWORK (last cached site, no white page).
-        // Always-cache-first served a stale page/state even when online.
-        settings.setCacheMode(isValidatedOnline()
-            ? WebSettings.LOAD_DEFAULT
-            : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        // FAST OPEN: cache-first always (offline AND online). The cached /
+        // bundled-seed home opens immediately with no network wait; a
+        // background check then applies any update (see
+        // backgroundUpdateCheck). Live data APIs are never cached.
+        settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                // Full offline: serve the bundled seed / refreshed cache for
-                // alislaam.app when there is no validated internet. Online
-                // requests are never intercepted (live site, instant updates).
+                // CACHE-FIRST (fast open): main frame + static assets are
+                // served from the on-device cache / bundled seed immediately,
+                // offline and online alike - no waiting for the network on
+                // open. Anything not cached, and all live-data/API requests,
+                // go to the network untouched. Updates are applied by the
+                // background check after the home page is already open.
                 try {
                     if (!"GET".equals(request.getMethod())) return null;
                     String url = request.getUrl().toString();
                     if (!url.startsWith("https://alislaam.app/")) return null;
-                    if (isValidatedOnline() && !forceOffline) return null;
+                    if (!request.isForMainFrame() && !isStaticAsset(url)) return null;
                     WebResourceResponse cached = serveOffline(url, request.isForMainFrame());
                     if (cached != null) return cached;
                 } catch (Exception ignored) {}
@@ -125,9 +126,10 @@ public class MainActivity extends BridgeActivity {
             public void onPageCommitVisible(WebView view, String url) { injectGreen(view); }
             public void onPageFinished(WebView view, String url) {
                 injectGreen(view);
-                if (url != null && url.startsWith("https://alislaam.app")) {
-                    showWhenContentReady(view, 0);
-                    if (isValidatedOnline() && !forceOffline) refreshOfflineCache(view);
+                if (url != null && url.startsWith("https://alislaam.app")
+                        && isValidatedOnline() && !forceOffline && !updateCheckDone) {
+                    updateCheckDone = true;
+                    backgroundUpdateCheck(view);
                 }
                 if (lastOnline != null) pushConnectivityToPage(view, lastOnline);
             }
@@ -186,9 +188,7 @@ public class MainActivity extends BridgeActivity {
             lastOnline = online;
             if (bridge == null || bridge.getWebView() == null) return;
             WebView webView = bridge.getWebView();
-            webView.getSettings().setCacheMode(online
-                ? WebSettings.LOAD_DEFAULT
-                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
             if (online && (fallbackShown || forceOffline)) {
                 fallbackShown = false;
                 forceOffline = false;
@@ -222,22 +222,86 @@ public class MainActivity extends BridgeActivity {
     }
 
 
-    // Show the WebView only when real content is rendered (web splash/home),
-    // so the user sees: native splash -> web splash -> home. Nothing else.
-    private void showWhenContentReady(final WebView view, final int attempt) {
-        if (contentShown) return;
-        String js = "(function(){try{var t=(document.body&&document.body.innerText||'').trim();"
-            + "var kids=document.body?document.body.querySelectorAll('*').length:0;"
-            + "return (t.length>0||kids>5)?'1':'0';}catch(e){return '0';}})()";
-        view.evaluateJavascript(js, value -> {
-            if (contentShown) return;
-            if ("\\"1\\"".equals(value) || attempt >= 40) {
-                contentShown = true;
-                view.setVisibility(View.VISIBLE);
-            } else {
-                view.postDelayed(() -> showWhenContentReady(view, attempt + 1), 250);
+    private boolean isStaticAsset(String url) {
+        String u = url.split("\\\\?")[0].toLowerCase();
+        return u.contains("/assets/")
+            || u.endsWith(".js") || u.endsWith(".mjs") || u.endsWith(".css")
+            || u.endsWith(".png") || u.endsWith(".jpg") || u.endsWith(".jpeg")
+            || u.endsWith(".webp") || u.endsWith(".svg") || u.endsWith(".ico")
+            || u.endsWith(".woff2") || u.endsWith(".woff") || u.endsWith(".mp3");
+    }
+
+    // Asset filenames (/assets/index-AbC123.js) identify the site version.
+    // Raw HTML cannot be compared: it carries a fresh timestamp per fetch.
+    private java.util.Set<String> assetNames(String html) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (html == null) return out;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("/assets/[A-Za-z0-9._-]+").matcher(html);
+        while (m.find()) out.add(m.group());
+        return out;
+    }
+
+    private String readCachedHomeHtml() {
+        try {
+            File cached = new File(new File(getFilesDir(), "offline-cache"), cacheKey(LIVE_URL));
+            if (cached.exists() && cached.length() > 0) {
+                return new String(java.nio.file.Files.readAllBytes(cached.toPath()), StandardCharsets.UTF_8);
             }
-        });
+            String[] seed = seedIndex().get(LIVE_URL);
+            if (seed != null) {
+                InputStream in = getAssets().open("offline-seed/" + seed[0]);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                return out.toString("UTF-8");
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    // Background update check AFTER the cached home is already open:
+    // no update -> nothing happens, the fast cached open stands.
+    // update found -> refresh cache + assets, reload once into the new
+    // version. Never blocks or delays the first open.
+    private void backgroundUpdateCheck(final WebView view) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(LIVE_URL).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AlIslaamData");
+                if (conn.getResponseCode() != 200) { conn.disconnect(); return; }
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                conn.disconnect();
+                String freshHtml = out.toString("UTF-8");
+                java.util.Set<String> freshAssets = assetNames(freshHtml);
+                java.util.Set<String> cachedAssets = assetNames(readCachedHomeHtml());
+                boolean hasUpdate = !freshAssets.isEmpty() && !cachedAssets.isEmpty()
+                    && !freshAssets.equals(cachedAssets);
+                // Refresh the on-device copy either way (assets are hashed:
+                // existing files are skipped, only new ones download).
+                File dir = new File(getFilesDir(), "offline-cache");
+                if (!dir.exists()) dir.mkdirs();
+                FileOutputStream fos = new FileOutputStream(new File(dir, cacheKey(LIVE_URL)));
+                fos.write(out.toByteArray());
+                fos.close();
+                for (String asset : freshAssets) {
+                    downloadToCache("https://alislaam.app" + asset,
+                        new File(dir, cacheKey("https://alislaam.app" + asset)), true);
+                }
+                refreshOfflineCache(view);
+                if (hasUpdate && !updateReloadDone) {
+                    updateReloadDone = true;
+                    runOnUiThread(() -> view.loadUrl(LIVE_URL));
+                }
+            } catch (Exception ignored) {}
+        }).start();
     }
 
     private String cacheKey(String url) {
@@ -327,17 +391,16 @@ public class MainActivity extends BridgeActivity {
                     for (int i = 0; i < urls.length(); i++) {
                         String url = urls.getString(i);
                         if (!url.startsWith("https://alislaam.app/")) continue;
-                        String lower = url.toLowerCase();
-                        if (lower.contains(".mp3") || lower.contains(".mp4")) continue;
-                        downloadToCache(url, new File(dir, cacheKey(url)));
+                        if (!isStaticAsset(url)) continue;
+                        downloadToCache(url, new File(dir, cacheKey(url)), true);
                     }
-                    downloadToCache(LIVE_URL, new File(dir, cacheKey(LIVE_URL)));
                 } catch (Exception ignored) {}
             }).start();
         });
     }
 
-    private void downloadToCache(String url, File dest) {
+    private void downloadToCache(String url, File dest, boolean skipExisting) {
+        if (skipExisting && dest.exists() && dest.length() > 0) return;
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
