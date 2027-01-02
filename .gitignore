@@ -30,3 +30,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Capacitor Android (generated in CI, never commit signing material)
+android/
+*.jks
+*.keystore
+keystore.properties
