@@ -32,7 +32,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.TextView;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebResourceResponse;
@@ -60,7 +63,6 @@ public class MainActivity extends BridgeActivity {
     private boolean fallbackShown = false;
     private volatile boolean forceOffline = false;
     private boolean updateCheckDone = false;
-    private boolean updateReloadDone = false;
     private Map<String, String[]> seedIndex = null;
     // Realtime connectivity (reference: Xirmo native Storefront.kt):
     // registerDefaultNetworkCallback + onAvailable/onLost/onCapabilitiesChanged.
@@ -70,10 +72,13 @@ public class MainActivity extends BridgeActivity {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
     private volatile Boolean lastOnline = null;
-    private ImageView splashOverlay = null;
-    private boolean splashDismissed = false;
-    private boolean onlineAtStart = false;
-    private long splashStartMs = 0;
+    private FrameLayout splashOverlay = null;
+    private TextView startupRecovery = null;
+    private volatile boolean splashDismissed = false;
+    private volatile boolean onlineAtStart = false;
+    private int startupAttempt = 0;
+    private final Handler startupHandler = new Handler(Looper.getMainLooper());
+    private static final long STARTUP_RECOVERY_MS = 6500L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -87,29 +92,27 @@ public class MainActivity extends BridgeActivity {
         WebView webView = bridge.getWebView();
         webView.setBackgroundColor(Color.parseColor("#008000"));
         onlineAtStart = isValidatedOnline();
-        // SEAMLESS NATIVE SPLASH HELD UNTIL FIRST REAL PAINT:
-        // Root cause of the white flash in Saabir's video: Capacitor
-        // launchShowDuration=0 dismissed the native splash before the
-        // WebView painted anything, and the live page body is white until
-        // its JS runs. This overlay is the SAME green splash image, added
-        // in onCreate before any page load, and removed only after the
-        // page itself has painted: online -> web splash (or home),
-        // offline -> home directly (web splash is skipped by injection).
-        // The user sees ONE continuous native splash, never white.
-        splashOverlay = new ImageView(this);
+        // Shared brand artwork. The Android system icon, native overlay
+        // and online website splash use the same centered logo and green.
+        // Keep the overlay above the WebView until the next intended screen has painted.
+        splashOverlay = new FrameLayout(this);
         splashOverlay.setBackgroundColor(Color.parseColor("#008000"));
-        int splashRes = getResources().getIdentifier("splash", "drawable", getPackageName());
-        if (splashRes != 0) splashOverlay.setImageResource(splashRes);
-        splashOverlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        splashOverlay.setLayoutParams(new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ((ViewGroup) findViewById(android.R.id.content)).addView(splashOverlay);
-        splashStartMs = System.currentTimeMillis();
-        watchForFirstPaint(webView);
-        // Native splash -> web splash -> home ONLY. No shell/bridge page
-        // (capacitor.config server.url loads the live site directly), no
-        // invisible WebView, no green/white blank splash in between.
-        // The WebView is visible from the first frame.
+        splashOverlay.setClickable(true);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.startup_logo);
+        mark.setScaleType(ImageView.ScaleType.FIT_XY);
+        mark.setContentDescription("Al-Islaam Data");
+        FrameLayout.LayoutParams markParams = new FrameLayout.LayoutParams(
+            dp(288), dp(288), Gravity.CENTER);
+        splashOverlay.addView(mark, markParams);
+        ((ViewGroup) findViewById(android.R.id.content)).addView(splashOverlay,
+            new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // BridgeActivity may have scheduled the remote URL in super.onCreate.
+        // Cancel that early request so every initial document goes through
+        // the cache-first interceptor and receives the startup script.
+        webView.stopLoading();
         WebSettings settings = webView.getSettings();
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -132,6 +135,10 @@ public class MainActivity extends BridgeActivity {
                     if (!"GET".equals(request.getMethod())) return null;
                     String url = request.getUrl().toString();
                     if (!url.startsWith("https://alislaam.app/")) return null;
+                    if (url.equals("https://alislaam.app/__native_startup_logo.png")) {
+                        return new WebResourceResponse("image/png", null,
+                            getResources().openRawResource(R.drawable.startup_logo_bitmap));
+                    }
                     if (!request.isForMainFrame() && !isStaticAsset(url)) return null;
                     WebResourceResponse cached = request.isForMainFrame() ? serveMainFrame(url) : serveOffline(url, false);
                     if (cached != null) return cached;
@@ -154,12 +161,10 @@ public class MainActivity extends BridgeActivity {
             public void onPageCommitVisible(WebView view, String url) { injectGreen(view); }
             public void onPageFinished(WebView view, String url) {
                 injectGreen(view);
-                if (url != null && url.startsWith("https://alislaam.app")
-                        && isValidatedOnline() && !forceOffline && !updateCheckDone) {
-                    updateCheckDone = true;
-                    backgroundUpdateCheck(view);
-                }
                 if (lastOnline != null) pushConnectivityToPage(view, lastOnline);
+                // Cache refresh starts only after the first usable screen
+                // has painted, not while the launch is still in progress.
+                if (splashDismissed) refreshWhenScreenReady(view, 0);
             }
         });
 
@@ -175,6 +180,8 @@ public class MainActivity extends BridgeActivity {
         });
         registerConnectivityCallback();
         applyConnectivity(isValidatedOnline(), true);
+        watchForFirstPaint(webView);
+        webView.loadUrl(LIVE_URL);
     }
 
     // Real internet, not just data/wifi switched on: Android VALIDATED means
@@ -224,6 +231,7 @@ public class MainActivity extends BridgeActivity {
                 return;
             }
             if (changed || force) pushConnectivityToPage(webView, online);
+            if (online && splashDismissed) refreshWhenScreenReady(webView, 0);
         });
     }
 
@@ -241,6 +249,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        startupHandler.removeCallbacksAndMessages(null);
         try {
             if (connectivityManager != null && networkCallback != null) {
                 connectivityManager.unregisterNetworkCallback(networkCallback);
@@ -250,56 +259,130 @@ public class MainActivity extends BridgeActivity {
     }
 
 
-    // Poll the page (80ms) until it has really painted, then drop the
-    // native overlay on the next animation frame. Online: web splash or
-    // home ends the native splash (native -> web splash -> home).
-    // Offline: ONLY home ends it (native -> home, no web splash).
-    // Hard cap 6s so the overlay can never stick.
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    // Offline: wait for Home/registration/login. Online: hand off to the
+    // matching website splash as soon as it paints, then let it open Home.
+    // Returning users may render Login for one React frame while the saved
+    // registration redirects to Home. Never reveal that intermediate frame.
+    private String startupStateScript() {
+        return "(function(){try{"
+            + "var path=location.pathname;"
+            + "var phone=localStorage.getItem('verifiedPhone')||'';"
+            + "var registered=/^(61|77|62|68)[0-9]{7}$/.test(phone);"
+            + "var visible=function(e){return !!(e&&e.getClientRects().length);};"
+            + "var splash=document.querySelector('div.fixed.inset-0.z-50 > img.animate-pulse');"
+            + "if(visible(splash))return 'websplash';"
+            + "if(path==='/'&&registered)return 'pending';"
+            + "if(path==='/providers')return (visible(document.querySelector('button[aria-label=\\\"Scheduled Orders\\\"]'))||visible(document.querySelector('div.fixed.bottom-0')))?'screen':'pending';"
+            + "if(path==='/offline-mode')return visible(document.querySelector('input'))?'screen':'pending';"
+            + "if(path==='/')return visible(document.querySelector('input#phone'))?'screen':'pending';"
+            + "return visible(document.querySelector('header, h1, main, input, div.fixed.bottom-0'))?'screen':'pending';"
+            + "}catch(e){return 'pending';}})()";
+    }
+
     private void watchForFirstPaint(final WebView view) {
-        final Handler handler = new Handler(Looper.getMainLooper());
+        final int attempt = ++startupAttempt;
+        startupHandler.removeCallbacksAndMessages(null);
         final Runnable[] tick = new Runnable[1];
+        final Runnable recovery = () -> {
+            if (attempt == startupAttempt && !splashDismissed && !isDestroyed()) {
+                showStartupRecovery(view);
+            }
+        };
+        startupHandler.postDelayed(recovery, STARTUP_RECOVERY_MS);
         tick[0] = () -> {
-            if (splashDismissed) return;
-            if (System.currentTimeMillis() - splashStartMs > 6000) { dismissSplash(view); return; }
-            String js = "(function(){"
-                + "var spin=document.querySelector('.animate-spin');"
-                + "var img=document.querySelector('img[alt=\\\"Al-islaam Data\\\"]');"
-                + "if(spin&&img)return 'websplash';"
-                + "if(document.querySelector('header')||document.querySelector('input')||document.querySelector('div.fixed.bottom-0'))return 'home';"
-                + "return '';})()";
+            if (splashDismissed || isDestroyed() || attempt != startupAttempt) return;
+            String js = startupStateScript();
             view.evaluateJavascript(js, value -> {
-                if (splashDismissed) return;
-                String state = value == null ? "" : value.replace("\\\"", "");
-                boolean ready = "home".equals(state)
-                    || ("websplash".equals(state) && onlineAtStart);
-                if (ready) dismissSplash(view);
-                else handler.postDelayed(tick[0], 80);
+                if (splashDismissed || isDestroyed() || attempt != startupAttempt) return;
+                boolean webSplash = value != null && value.contains("websplash");
+                boolean screen = value != null && value.contains("screen");
+                if (screen || (webSplash && onlineAtStart && isValidatedOnline())) {
+                    // Confirm WebView's compositor has the real page before
+                    // fading. This avoids a blank WebView frame on handoff.
+                    view.postVisualStateCallback(attempt, new WebView.VisualStateCallback() {
+                        @Override public void onComplete(long requestId) {
+                            if (attempt == startupAttempt && !isDestroyed()) dismissSplash(view);
+                        }
+                    });
+                } else {
+                    startupHandler.postDelayed(tick[0], 60);
+                }
             });
         };
-        handler.postDelayed(tick[0], 80);
+        startupHandler.post(tick[0]);
+    }
+
+    // Only shown on exceptional startup failure. No indefinite loading;
+    // a user can retry while the normal readiness check continues.
+    private void showStartupRecovery(final WebView view) {
+        if (splashOverlay == null || startupRecovery != null) return;
+        TextView retry = new TextView(this);
+        retry.setText("App-ku weli ma furmin. Isku day mar kale");
+        retry.setTextColor(Color.WHITE);
+        retry.setTextSize(15);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(dp(16), dp(12), dp(16), dp(12));
+        retry.setBackgroundColor(Color.parseColor("#006600"));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        params.bottomMargin = dp(64);
+        startupRecovery = retry;
+        splashOverlay.addView(retry, params);
+        retry.setOnClickListener(v -> {
+            splashOverlay.removeView(retry);
+            startupRecovery = null;
+            onlineAtStart = isValidatedOnline();
+            fallbackShown = false;
+            forceOffline = false;
+            view.stopLoading();
+            watchForFirstPaint(view);
+            view.loadUrl(LIVE_URL);
+        });
     }
 
     private void dismissSplash(final WebView view) {
         if (splashDismissed) return;
         splashDismissed = true;
-        // Remove after the next frame so the painted page is already on
-        // screen underneath - no white gap between splash and page.
-        view.postOnAnimation(() -> {
-            if (splashOverlay != null && splashOverlay.getParent() != null) {
-                ((ViewGroup) splashOverlay.getParent()).removeView(splashOverlay);
-            }
-            splashOverlay = null;
+        startupHandler.removeCallbacksAndMessages(null);
+        FrameLayout overlay = splashOverlay;
+        if (overlay == null) return;
+        view.postOnAnimation(() -> overlay.animate()
+            .alpha(0f).setDuration(160).withEndAction(() -> {
+                if (overlay.getParent() != null) {
+                    ((ViewGroup) overlay.getParent()).removeView(overlay);
+                }
+                splashOverlay = null;
+                startupRecovery = null;
+                refreshWhenScreenReady(view, 0);
+            }).start());
+    }
+
+    private void refreshWhenScreenReady(final WebView view, final int checks) {
+        if (isDestroyed() || checks >= 48 || updateCheckDone) return;
+        view.evaluateJavascript(startupStateScript(), value -> {
+            if (isDestroyed()) return;
+            if (value != null && value.contains("screen")) maybeRefreshInBackground(view);
+            else startupHandler.postDelayed(() -> refreshWhenScreenReady(view, checks + 1), 250);
         });
     }
 
-    // Main frame from cache/seed, with a head injection BEFORE any page JS:
-    // 1) green html/body background (page can never paint white),
-    // 2) native connectivity truth for the web app,
-    // 3) OFFLINE: appInitialized=true skips the web splash entirely
-    //    (native splash -> home), killing its 2s/4s/8s timers,
-    // 4) ONLINE: those exact splash timers are capped (2000->450,
-    //    4000->900, 8000->2500, first occurrence each) so the web splash
-    //    is brief instead of a 2.25s spinner wait.
+    private void maybeRefreshInBackground(WebView view) {
+        if (!isValidatedOnline() || forceOffline || updateCheckDone) return;
+        String url = view.getUrl();
+        if (url == null || !url.startsWith("https://alislaam.app/")) return;
+        updateCheckDone = true;
+        backgroundUpdateCheck(view);
+    }
+
+    // Inject native connectivity and consistent artwork. Offline opens
+    // directly; online retains the actual website splash. The site's
+    // saved-phone and protected-route checks remain unchanged. Do not
+    // monkey-patch global setTimeout or unrelated app timers.
     private WebResourceResponse serveMainFrame(String url) {
         try {
             byte[] bytes = null;
@@ -321,17 +404,19 @@ public class MainActivity extends BridgeActivity {
             if (bytes == null) return null;
             String html = new String(bytes, StandardCharsets.UTF_8);
             boolean online = isValidatedOnline() && !forceOffline;
-            String inject = "<style>html,body{background:#008000}</style><script>"
+            String css = "html,body{background:#008000}"
+                + "div.fixed.inset-0.z-50:has(>img.animate-pulse){background:#008000!important}"
+                + "div.fixed.inset-0.z-50>img.animate-pulse{position:absolute!important;top:50%;left:50%;transform:translate(-50%,-50%);width:200px!important;height:200px!important;animation:none!important;border-radius:0!important;content:url(https://alislaam.app/__native_startup_logo.png)}"
+                + "div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin{position:absolute;top:calc(50% + 112px);left:calc(50% - 10px);margin:0!important;width:20px!important;height:20px!important;border:2px solid rgba(255,255,255,.25)!important;border-top-color:white!important}";
+            String inject = "<link rel='preload' as='image' href='https://alislaam.app/__native_startup_logo.png'><style>" + css + "</style><script>"
                 + "window.__AL_ISLAAM_ONLINE__=" + online + ";"
                 + "try{sessionStorage.setItem('connectivity_status','" + online + "');}catch(e){}";
-            if (!online) {
+            if (!onlineAtStart || !online) {
+                // Offline launch skips the web splash, without bypassing auth.
                 inject += "try{sessionStorage.setItem('appInitialized','true');}catch(e){}";
-            } else {
-                inject += "(function(){var orig=window.setTimeout;var capped={};"
-                    + "var caps={'2000':450,'4000':900,'8000':2500};"
-                    + "window.setTimeout=function(fn,ms){"
-                    + "if(caps[ms]&&!capped[ms]){capped[ms]=1;ms=caps[ms];}"
-                    + "return orig(fn,ms);};})();";
+            } else if (!splashDismissed) {
+                // Online cold start deliberately keeps the site's real splash.
+                inject += "try{sessionStorage.removeItem('appInitialized');}catch(e){}";
             }
             inject += "</script>";
             int headEnd = html.indexOf(">", html.toLowerCase().indexOf("<head"));
@@ -382,10 +467,9 @@ public class MainActivity extends BridgeActivity {
         return null;
     }
 
-    // Background update check AFTER the cached home is already open:
-    // no update -> nothing happens, the fast cached open stands.
-    // update found -> refresh cache + assets, reload once into the new
-    // version. Never blocks or delays the first open.
+    // Background update check AFTER the cached home is already open.
+    // Prepare new assets and then atomically publish the HTML for the
+    // next natural app launch; never reload the visible page during use.
     private void backgroundUpdateCheck(final WebView view) {
         new Thread(() -> {
             try {
@@ -402,25 +486,25 @@ public class MainActivity extends BridgeActivity {
                 conn.disconnect();
                 String freshHtml = out.toString("UTF-8");
                 java.util.Set<String> freshAssets = assetNames(freshHtml);
-                java.util.Set<String> cachedAssets = assetNames(readCachedHomeHtml());
-                boolean hasUpdate = !freshAssets.isEmpty() && !cachedAssets.isEmpty()
-                    && !freshAssets.equals(cachedAssets);
-                // Refresh the on-device copy either way (assets are hashed:
-                // existing files are skipped, only new ones download).
                 File dir = new File(getFilesDir(), "offline-cache");
                 if (!dir.exists()) dir.mkdirs();
-                FileOutputStream fos = new FileOutputStream(new File(dir, cacheKey(LIVE_URL)));
-                fos.write(out.toByteArray());
-                fos.close();
+                boolean ready = !freshAssets.isEmpty();
                 for (String asset : freshAssets) {
-                    downloadToCache("https://alislaam.app" + asset,
-                        new File(dir, cacheKey("https://alislaam.app" + asset)), true);
+                    String assetUrl = "https://alislaam.app" + asset;
+                    File dest = new File(dir, cacheKey(assetUrl));
+                    downloadToCache(assetUrl, dest, true);
+                    ready &= dest.exists() && dest.length() > 0;
                 }
-                refreshOfflineCache(view);
-                if (hasUpdate && !updateReloadDone) {
-                    updateReloadDone = true;
-                    runOnUiThread(() -> view.loadUrl(LIVE_URL));
+                if (ready) {
+                    File next = new File(dir, cacheKey(LIVE_URL) + ".next");
+                    try (FileOutputStream fos = new FileOutputStream(next)) {
+                        fos.write(out.toByteArray());
+                    }
+                    if (!next.renameTo(new File(dir, cacheKey(LIVE_URL)))) next.delete();
                 }
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) refreshOfflineCache(view);
+                });
             } catch (Exception ignored) {}
         }).start();
     }
@@ -619,12 +703,23 @@ decodeAsset('icon-512.png', 'public/icon-512.png');
 // Lighten: ONE optimized splash (720x1280 palette PNG ~10KB) instead of
 // 11 copies of a 65KB PNG (~720KB). Android scales it per density.
 decodeAsset('splash.png', 'android/app/src/main/res/drawable/splash.png');
+// The existing supplied logo is used unchanged. XML padding keeps the
+// complete wordmark in Android 12's mask-safe zone, and the native overlay
+// uses the identical drawable at 288dp, without resizing between stages.
+decodeAsset('icon-512.png', 'android/app/src/main/res/drawable-nodpi/startup_logo_bitmap.png');
+wf(join(root, 'android/app/src/main/res/drawable/startup_logo.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:left="44dp" android:right="44dp" android:top="44dp" android:bottom="44dp">
+        <bitmap android:src="@drawable/startup_logo_bitmap" android:gravity="fill" />
+    </item>
+</layer-list>
+`);
 import { rmSync } from 'node:fs';
 for (const d of ['drawable-port-mdpi', 'drawable-port-hdpi', 'drawable-port-xhdpi', 'drawable-port-xxhdpi', 'drawable-port-xxxhdpi', 'drawable-land-mdpi', 'drawable-land-hdpi', 'drawable-land-xhdpi', 'drawable-land-xxhdpi', 'drawable-land-xxxhdpi']) {
   rmSync(join(root, `android/app/src/main/res/${d}/splash.png`), { force: true });
 }
 // Green everywhere: ALL themes (incl. launch + night + Android 12 splash)
-// Only two splashes: Android native (green+icon) then web splash. No white/black.
+// Matching green native and web splash for online; offline skips web splash.
 import { readdirSync } from 'node:fs';
 const resDir = join(root, 'android/app/src/main/res');
 for (const d of readdirSync(resDir)) {
@@ -640,7 +735,7 @@ for (const d of readdirSync(resDir)) {
     wf(f, t); console.log('green theme', d, fn);
   }
 }
-// Android 12+ system splash: green background + app icon (same as native)
+// Android 12+ system splash: same artwork and green as the native overlay
 mk(join(resDir, 'values-v31'), { recursive: true });
 wf(join(resDir, 'values-v31/styles.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -649,7 +744,8 @@ wf(join(resDir, 'values-v31/styles.xml'), `<?xml version="1.0" encoding="utf-8"?
         <item name="android:statusBarColor">#008000</item>
         <item name="android:navigationBarColor">#008000</item>
         <item name="android:windowSplashScreenBackground">#008000</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_logo</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>
 `);
