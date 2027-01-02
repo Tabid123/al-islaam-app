@@ -41,6 +41,7 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
 
   'auto-topup': 'manage_settings',
   'send-notification': 'manage_settings',
+  'notification-dir': 'manage_settings',
   'bulk-sms': 'manage_bulk_sms',
   'payment-settings': 'manage_settings',
   'offline-payment': 'manage_settings',
