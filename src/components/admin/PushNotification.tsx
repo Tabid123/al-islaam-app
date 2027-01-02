@@ -10,7 +10,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { BellRing, Send, FlaskConical, Loader2, Smartphone } from "lucide-react";
+import { BellRing, Send, Loader2, Smartphone } from "lucide-react";
 import { format } from "date-fns";
 
 interface HistoryRow {
@@ -27,7 +27,7 @@ interface SendResult {
   success_count: number;
   failure_count: number;
   device_count: number;
-  mode: "test" | "all";
+  mode: "all";
 }
 
 async function invokePush(body: Record<string, unknown>) {
@@ -63,8 +63,8 @@ export function PushNotification() {
   });
 
   const sendMutation = useMutation({
-    mutationFn: async (mode: "test" | "all") =>
-      invokePush({ mode, title: title.trim(), message: message.trim() }) as Promise<SendResult>,
+    mutationFn: async () =>
+      invokePush({ mode: "all", title: title.trim(), message: message.trim() }) as Promise<SendResult>,
     onSuccess: (result) => {
       setLastResult(result);
       if (result.failure_count === 0 && result.success_count > 0) {
@@ -132,32 +132,18 @@ export function PushNotification() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Button
-              variant="outline"
-              className="border-green-700 text-green-700 hover:bg-green-50"
-              disabled={sendMutation.isPending}
-              onClick={() => validate() && sendMutation.mutate("test")}
-            >
-              {sendMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              ) : (
-                <FlaskConical className="h-4 w-4 mr-2" />
-              )}
-              Tijaabo dir
-            </Button>
-            <Button
-              className="bg-green-700 hover:bg-green-800 text-white"
-              disabled={sendMutation.isPending}
-              onClick={() => validate() && setConfirmAll(true)}
-            >
+          <Button
+            className="w-full bg-green-700 hover:bg-green-800 text-white"
+            disabled={sendMutation.isPending}
+            onClick={() => validate() && setConfirmAll(true)}
+          >
+            {sendMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+            ) : (
               <Send className="h-4 w-4 mr-2" />
-              Dhammaan u dir
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Tijaabo = device-ka ugu dambeeyay ee app-ka furay oo keliya. Dhammaan = {deviceCount} device oo diiwaan gashan.
-          </p>
+            )}
+            Dhammaan u dir
+          </Button>
 
           {lastResult && (
             <div className={`rounded-lg px-4 py-3 text-sm font-medium ${
@@ -165,7 +151,7 @@ export function PushNotification() {
                 ? "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-200"
                 : "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200"
             }`}>
-              {lastResult.mode === "test" ? "Tijaabo" : "Dhammaan"} — Gaadhay: {lastResult.success_count} device · Khalad: {lastResult.failure_count}
+              Dhammaan — Gaadhay: {lastResult.success_count} device · Khalad: {lastResult.failure_count}
             </div>
           )}
         </CardContent>
@@ -216,7 +202,7 @@ export function PushNotification() {
             <AlertDialogCancel>Maya</AlertDialogCancel>
             <AlertDialogAction
               className="bg-green-700 hover:bg-green-800"
-              onClick={() => sendMutation.mutate("all")}
+              onClick={() => sendMutation.mutate()}
             >
               Haa, dir
             </AlertDialogAction>
