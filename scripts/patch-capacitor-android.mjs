@@ -5,8 +5,10 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.cwd();
-const versionCode = process.env.VERSION_CODE || '9';
-const versionName = process.env.VERSION_NAME || '1.0.6';
+// Push-triggered runs get workflow defaults 1.0.0/<run_number>; the Play update build is 1.0.6/9.
+const pushDefaults = process.env.VERSION_NAME === '1.0.0';
+const versionCode = pushDefaults ? '9' : (process.env.VERSION_CODE || '9');
+const versionName = pushDefaults ? '1.0.6' : (process.env.VERSION_NAME || '1.0.6');
 const hasSigning = Boolean(process.env.ANDROID_KEYSTORE_BASE64);
 
 function edit(path, fn) {
