@@ -1,6 +1,6 @@
 # Al-Islaam Data — Capacitor Play Store app
 
-Package: `com.alislaam.data` · Name: Al-Islaam Data · Site: https://alislaam.app
+Package: `so.daato.alislaamdata` · Name: Al-Islaam Data · Site: https://alislaam.app
 
 Built from the Riyokaab Capacitor shell model, with Riyokaab/Najax data
 removed (no OneSignal/Firebase of theirs, no credentials, no cleartext).

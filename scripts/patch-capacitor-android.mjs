@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.cwd();
-const versionCode = process.env.VERSION_CODE || '1';
-const versionName = process.env.VERSION_NAME || '1.0.0';
+const versionCode = process.env.VERSION_CODE || '9';
+const versionName = process.env.VERSION_NAME || '1.0.6';
 const hasSigning = Boolean(process.env.ANDROID_KEYSTORE_BASE64);
 
 function edit(path, fn) {
@@ -17,7 +17,7 @@ function edit(path, fn) {
 }
 
 // --- MainActivity: offline hardening (no white page) ---
-const mainActivity = `package com.alislaam.data;
+const mainActivity = `package so.daato.alislaamdata;
 
 import android.content.Context;
 import android.graphics.Color;
@@ -660,7 +660,7 @@ public class MainActivity extends BridgeActivity {
     }
 }
 `;
-const javaDir = join(root, 'android/app/src/main/java/com/alislaam/data');
+const javaDir = join(root, 'android/app/src/main/java/so/daato/alislaamdata');
 mkdirSync(javaDir, { recursive: true });
 writeFileSync(join(javaDir, 'MainActivity.java'), mainActivity);
 console.log('wrote MainActivity.java');
@@ -839,7 +839,7 @@ tasks.matching { it.name == 'preBuild' }.configureEach {
 # AL-ISLAAM KEEPS
 -keep class com.getcapacitor.** { *; }
 -keep class com.capacitorjs.** { *; }
--keep class com.alislaam.data.** { *; }
+-keep class so.daato.alislaamdata.** { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -dontwarn org.apache.cordova.**
 -allowaccessmodification
@@ -898,7 +898,7 @@ console.log('optimize-images.py written');
 // --- Firebase FCM notifications + Al-Islaam notification icon ---
 // google-services.json: NEVER invented here. Checked existing files are for
 // other packages (com.iftin.internet / com.iftin.* resellers), NOT
-// com.alislaam.data, so they are deliberately NOT used. When Saabir provides
+// so.daato.alislaamdata, so they are deliberately NOT used. When Saabir provides
 // the correct file, put it at repo root google-services.json (or set
 // GOOGLE_SERVICES_JSON_BASE64 secret + pass it in the workflow env); this
 // script validates the package and copies it to android/app/. Until then the
@@ -917,9 +917,9 @@ console.log('optimize-images.py written');
       const pkgs = (parsed.client || []).map(
         (c) => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name
       );
-      if (pkgs.includes('com.alislaam.data')) {
+      if (pkgs.includes('so.daato.alislaamdata')) {
         wf(dest, raw);
-        console.log('google-services.json copied (package com.alislaam.data verified)');
+        console.log('google-services.json copied (package so.daato.alislaamdata verified)');
       } else {
         console.log('WARNING google-services.json package mismatch, NOT copied:', pkgs.join(','));
       }
@@ -927,7 +927,7 @@ console.log('optimize-images.py written');
       console.log('WARNING google-services.json invalid JSON, NOT copied');
     }
   } else {
-    console.log('WARNING no google-services.json for com.alislaam.data yet - FCM wired but inactive until provided');
+    console.log('WARNING no google-services.json for so.daato.alislaamdata yet - FCM wired but inactive until provided');
   }
 }
 // Notification status-bar icon: white Al-Islaam logo silhouette (all densities)
@@ -946,7 +946,7 @@ for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
 }
 // FirebaseMessagingService: shows notification with Al-Islaam logo icon
 const messagingService = [
-  'package com.alislaam.data;',
+  'package so.daato.alislaamdata;',
   '',
   'import android.app.NotificationChannel;',
   'import android.app.NotificationManager;',
@@ -1022,7 +1022,7 @@ wf(join(javaDir, 'AlIslaamMessagingService.java'), messagingService);
 console.log('wrote AlIslaamMessagingService.java');
 // MainActivity: notification permission (Android 13+) + FCM token (guarded,
 // no crash without google-services.json) + token exposed to the web app
-edit('android/app/src/main/java/com/alislaam/data/MainActivity.java', (s) => {
+edit('android/app/src/main/java/so/daato/alislaamdata/MainActivity.java', (s) => {
   let out = s;
   out = out.replace(
     'import android.os.Bundle;',
@@ -1030,7 +1030,7 @@ edit('android/app/src/main/java/com/alislaam/data/MainActivity.java', (s) => {
   );
   out = out.replace(
     'getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);',
-    'getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);\n        AlIslaamMessagingService.ensureChannel(this);\n        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n        try {\n            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()\n                .addOnCompleteListener(task -> {\n                    if (task.isSuccessful() && task.getResult() != null) {\n                        getSharedPreferences("al_islaam_push", MODE_PRIVATE).edit().putString("fcm_token", task.getResult()).apply();\n                        Log.i("AlIslaamPush", "FCM token ready");\n                    } else {\n                        Log.w("AlIslaamPush", "FCM token unavailable (google-services.json for com.alislaam.data needed)");\n                    }\n                });\n        } catch (Exception e) {\n            Log.w("AlIslaamPush", "Firebase not configured yet: " + e.getMessage());\n        }'
+    'getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);\n        AlIslaamMessagingService.ensureChannel(this);\n        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n        try {\n            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()\n                .addOnCompleteListener(task -> {\n                    if (task.isSuccessful() && task.getResult() != null) {\n                        getSharedPreferences("al_islaam_push", MODE_PRIVATE).edit().putString("fcm_token", task.getResult()).apply();\n                        Log.i("AlIslaamPush", "FCM token ready");\n                    } else {\n                        Log.w("AlIslaamPush", "FCM token unavailable (google-services.json for so.daato.alislaamdata needed)");\n                    }\n                });\n        } catch (Exception e) {\n            Log.w("AlIslaamPush", "Firebase not configured yet: " + e.getMessage());\n        }'
   );
   // Expose token to web app (localStorage + window var) on every page load
   out = out.replace(
