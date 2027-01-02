@@ -407,7 +407,13 @@ public class MainActivity extends BridgeActivity {
             String css = "html,body{background:#008000}"
                 + "div.fixed.inset-0.z-50:has(>img.animate-pulse){background:#008000!important}"
                 + "div.fixed.inset-0.z-50>img.animate-pulse{position:absolute!important;top:50%;left:50%;transform:translate(-50%,-50%);width:200px!important;height:200px!important;animation:none!important;border-radius:0!important;content:url(https://alislaam.app/__native_startup_logo.png)}"
-                + "div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin{position:absolute;top:calc(50% + 112px);left:calc(50% - 10px);margin:0!important;width:20px!important;height:20px!important;border:2px solid rgba(255,255,255,.25)!important;border-top-color:white!important}";
+                // Replace the web splash spinner with a slim, white loading
+                // bar. Startup has no numeric progress API, so the moving
+                // segment indicates activity without inventing a percentage.
+                + "div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin{position:absolute;top:calc(50% + 112px);left:50%;transform:translateX(-50%)!important;margin:0!important;width:156px!important;height:4px!important;max-width:55%;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.28)!important;overflow:hidden;animation:none!important}"
+                + "div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin::before{content:'';display:block;width:42%;height:100%;background:#fff;border-radius:inherit;animation:alIslaamStartupProgress 1.2s ease-in-out infinite}"
+                + "@keyframes alIslaamStartupProgress{0%{transform:translateX(-100%)}100%{transform:translateX(240%)}}"
+                + "@media(prefers-reduced-motion:reduce){div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin::before{animation:none;transform:translateX(70%)}}";
             String inject = "<link rel='preload' as='image' href='https://alislaam.app/__native_startup_logo.png'><style>" + css + "</style><script>"
                 + "window.__AL_ISLAAM_ONLINE__=" + online + ";"
                 + "try{sessionStorage.setItem('connectivity_status','" + online + "');}catch(e){}";
