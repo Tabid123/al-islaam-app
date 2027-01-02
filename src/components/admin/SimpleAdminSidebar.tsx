@@ -93,6 +93,7 @@ const menuGroups: MenuItem[] = [
     label: 'Communication', labelSo: 'Xiriirka', icon: Send,
     children: [
       { label: 'Send Notification', labelSo: 'Farriin Dir', icon: Bell, path: '/simple-admin/send-notification' },
+      { label: 'Push Notification', labelSo: 'Notification Dir', icon: Bell, path: '/simple-admin/notification-dir' },
       { label: 'Bulk SMS', labelSo: 'Bulk SMS', icon: Megaphone, path: '/simple-admin/bulk-sms' },
     ],
   },
