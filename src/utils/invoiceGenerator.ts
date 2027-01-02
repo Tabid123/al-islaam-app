@@ -58,9 +58,8 @@ export const generateInvoiceImage = async (order: InvoiceData): Promise<Blob> =>
   try {
     const alIslaamLogoModule = await import('@/assets/al-islaam-logo.png');
     const alIslaamLogo = await loadLocalImage(alIslaamLogoModule.default);
-    const logoWidth = 120;
-    const logoHeight = 80;
-    ctx.drawImage(alIslaamLogo, 640, 35, logoWidth, logoHeight);
+    const logoSize = 105;
+    ctx.drawImage(alIslaamLogo, 655, 22, logoSize, logoSize);
   } catch (error) {
     console.error('Error loading Al-islaam logo:', error);
   }

@@ -52,7 +52,7 @@ test('order tabs share the same action and the ledger has source, version and au
 
 test('iPhone and manifest reference branded project assets, manual customer field comes first', () => {
   const root = read('src/routes/__root.tsx');
-  assert.match(root, /rel: "apple-touch-icon", href: "\/apple-touch-icon\.png\?v=al-islaam-3"/);
+  assert.match(root, /rel: "apple-touch-icon", href: "\/apple-touch-icon\.png\?v=al-islaam-4"/);
   for (const manifest of ['manifest.json','admin-manifest.json']) {
     assert.deepEqual(JSON.parse(read('public/' + manifest)).icons.map(i => i.sizes), ['192x192','512x512']);
   }
@@ -76,4 +76,33 @@ test('confirmed resend may insert the three original-result fields without grant
   const migration = read('supabase/migrations/20270101155226_admin_resend_audit_column_grants.sql');
   assert.match(migration, /GRANT INSERT \(previous_status, previous_response, previous_result_at\)\s+ON TABLE public\.admin_order_retry_audit TO authenticated;/);
   assert.doesNotMatch(migration, /GRANT (?:ALL|INSERT\s+ON|UPDATE|DELETE)|DISABLE ROW LEVEL SECURITY|TO anon/);
+});
+
+test('all Al-islaam brand assets use the same high-resolution logo and current cache version', () => {
+  const binary = (path) => readFileSync(new URL('../' + path, import.meta.url));
+  const pngSize = (path) => {
+    const image = binary(path);
+    assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    return [image.readUInt32BE(16), image.readUInt32BE(20)];
+  };
+  const assets = {
+    'src/assets/al-islaam-logo.png': 1024,
+    'public/images/al-islaam-logo.png': 1024,
+    'public/apple-touch-icon.png': 180,
+    'public/icon-192.png': 192,
+    'public/icon-512.png': 512,
+    'public/favicon.png': 64,
+    'android-app/app/src/main/res/drawable-nodpi/al_islaam_logo.png': 512,
+    'android-app/app/src/main/ic_launcher-playstore.png': 512,
+  };
+  for (const [path, size] of Object.entries(assets)) assert.deepEqual(pngSize(path), [size, size], path);
+  assert.deepEqual(binary('src/assets/al-islaam-logo.png'), binary('public/images/al-islaam-logo.png'));
+  assert.deepEqual(binary('public/icon-512.png'), binary('android-app/app/src/main/res/drawable-nodpi/al_islaam_logo.png'));
+  assert.deepEqual(binary('public/icon-512.png'), binary('android-app/app/src/main/ic_launcher-playstore.png'));
+  for (const path of ['public/manifest.json', 'public/admin-manifest.json']) {
+    assert.ok(JSON.parse(read(path)).icons.every(icon => icon.src.endsWith('?v=al-islaam-4')));
+  }
+  assert.match(read('src/pages/Index.tsx'), /al-islaam-logo\.png\?v=al-islaam-4/);
+  assert.match(read('src/components/AdminInstallBanner.tsx'), /al-islaam-logo\.png\?v=al-islaam-4/);
+  assert.match(read('src/utils/invoiceGenerator.ts'), /drawImage\(alIslaamLogo, 655, 22, logoSize, logoSize\)/);
 });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bot, Send, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,8 @@ type ChatMessage = {
 
 const quickQuestions = [
   'Xirmooyinka ugu jaban ii sheeg',
-  'Hormuud package kee fiican?',
+  'Somnet xirmooyinkiisa ii sheeg',
+  'GB ma heli karaa?',
   'Unlimited data ma haysaan?',
 ];
 
@@ -21,17 +22,25 @@ const AiChat = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
-      content: 'Salaan! Waxaan kaa caawin karaa xirmooyinka Al-islaam, qiimaha, shirkadaha, iyo doorashada package kugu habboon.',
+      content: 'Ku soo dhawoow Al-islaam Data! Waxaan kaa caawin karaa internet-ka, xirmooyinka ku hadalka iyo qiimahooda. Maxaad maanta u baahan tahay?',
     },
   ]);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
 
+  const sendingRef = useRef(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, isSending]);
+
   const canSend = useMemo(() => input.trim().length > 0 && !isSending, [input, isSending]);
 
   const sendMessage = async (text = input) => {
     const question = text.trim();
-    if (!question || isSending) return;
+    if (!question || sendingRef.current || question.length > 1000) return;
+    sendingRef.current = true;
 
     setInput('');
     setIsSending(true);
@@ -39,21 +48,22 @@ const AiChat = () => {
 
     try {
       const { data, error } = await supabase.functions.invoke('customer-ai-chat', {
-        body: { message: question },
+        body: { message: question, history: messages.slice(-16) },
       });
 
       if (error) throw error;
-      const answer = data?.answer || 'Waan ka xumahay, hadda jawaab lama helin. Fadlan mar kale isku day.';
+      const answer = typeof data?.answer === 'string' && data.answer.trim() ? data.answer : 'Waan ka xumahay, hadda jawaab lama helin. Fadlan mar kale isku day.';
       setMessages((prev) => [...prev, { role: 'assistant', content: answer }]);
     } catch (error) {
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'Waan ka xumahay, AI chat-ka hadda lama xiriiri karo. Fadlan internet-ka hubi kadibna mar kale isku day.',
+          content: 'Waan ka xumahay, hadda jawaab ma heli karo. Fadlan mar kale isku day ama ka eeg xirmooyinka bogga shirkadda.',
         },
       ]);
     } finally {
+      sendingRef.current = false;
       setIsSending(false);
     }
   };
@@ -70,7 +80,7 @@ const AiChat = () => {
           </div>
           <div>
             <h1 className="font-bold leading-tight">AI Chat</h1>
-            <p className="text-xs text-primary-foreground/80">Al-islaam packages assistant</p>
+            <p className="text-xs text-primary-foreground/80">Kaalmiyaha xirmooyinka Al-islaam</p>
           </div>
         </div>
       </header>
@@ -78,7 +88,7 @@ const AiChat = () => {
       <main className="flex-1 overflow-y-auto px-4 py-4 space-y-3 pb-40">
         {messages.map((message, index) => (
           <div key={index} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${message.role === 'user' ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-card border border-border text-card-foreground rounded-bl-md'}`}>
+            <div className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words ${message.role === 'user' ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-card border border-border text-card-foreground rounded-bl-md'}`}>
               {message.content}
             </div>
           </div>
@@ -91,6 +101,7 @@ const AiChat = () => {
             </div>
           </div>
         )}
+        <div ref={bottomRef} />
       </main>
 
       <footer className="fixed bottom-0 left-0 right-0 bg-background border-t border-border px-4 pt-3" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
@@ -100,6 +111,7 @@ const AiChat = () => {
               key={question}
               type="button"
               onClick={() => sendMessage(question)}
+              disabled={isSending}
               className="shrink-0 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-card-foreground"
             >
               {question}
@@ -109,6 +121,7 @@ const AiChat = () => {
         <div className="flex items-end gap-2">
           <Textarea
             value={input}
+            maxLength={1000}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {

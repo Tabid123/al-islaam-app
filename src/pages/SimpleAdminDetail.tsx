@@ -65,6 +65,7 @@ const DailyOrdersManager = lazyRetry(() => import('@/components/admin/DailyOrder
 const BlockedUsersManager = lazyRetry(() => import('@/components/admin/BlockedUsersManager').then(m => ({ default: m.BlockedUsersManager })));
 const BulkSmsManager = lazyRetry(() => import('@/components/admin/BulkSmsManager').then(m => ({ default: m.BulkSmsManager })));
 const SendNotification = lazyRetry(() => import('@/components/admin/SendNotification').then(m => ({ default: m.SendNotification })));
+const PushNotification = lazyRetry(() => import('@/components/admin/PushNotification').then(m => ({ default: m.PushNotification })));
 const AppSettings = lazyRetry(() => import('@/components/admin/AppSettings'));
 const OfflinePaymentSettings = lazyRetry(() => import('@/components/admin/OfflinePaymentSettings'));
 const WaafiPayIntegrationSettings = lazyRetry(() => import('@/components/admin/WaafiPayIntegrationSettings'));
@@ -122,6 +123,7 @@ const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'evoucher-rates': { title: 'E-Voucher Rates', titleSo: 'E-Voucher Rates', headerBg: 'from-emerald-600 to-emerald-800' },
   'bulk-sms': { title: 'Bulk SMS', titleSo: 'Bulk SMS', headerBg: 'from-teal-600 to-teal-800' },
   'send-notification': { title: 'Notifications', titleSo: 'Farriin Dir', headerBg: 'from-blue-600 to-blue-800' },
+  'notification-dir': { title: 'Push Notification', titleSo: 'Notification Dir', headerBg: 'from-green-600 to-green-800' },
   'app-settings': { title: 'App Settings', titleSo: 'Settings', headerBg: 'from-gray-600 to-gray-800' },
   'offline-payment': { title: 'Offline Payment', titleSo: 'Offline Payment', headerBg: 'from-amber-600 to-amber-800' },
   
@@ -218,6 +220,7 @@ const SimpleAdminDetail = () => {
       case 'evoucher-rates': return <CompanyFinances />;
       case 'bulk-sms': return <BulkSmsManager />;
       case 'send-notification': return <SendNotification />;
+      case 'notification-dir': return <PushNotification />;
       case 'app-settings': return <AppSettings />;
       case 'offline-payment': return <OfflinePaymentSettings />;
       case 'waafipay-api': return <WaafiPayIntegrationSettings />;

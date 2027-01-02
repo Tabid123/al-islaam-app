@@ -2,3 +2,12 @@ project_id = "iwdtpouuxbzqhcqhujfv"
 
 [functions.confirm-somtel-sms]
 verify_jwt = true
+
+[functions.customer-ai-chat]
+verify_jwt = false
+
+[functions.register-push-token]
+verify_jwt = false
+
+[functions.send-push-notification]
+verify_jwt = false

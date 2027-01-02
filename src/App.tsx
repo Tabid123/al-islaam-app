@@ -14,6 +14,7 @@ import { useEdgeToEdge } from "@/hooks/useEdgeToEdge";
 import { useKeyboardInsets } from "@/hooks/useKeyboardInsets";
 import { useAndroidBackButton } from "@/hooks/useAndroidBackButton";
 import { useAutoOnlineRedirect } from "@/hooks/useAutoOnlineRedirect";
+import { usePushTokenRegistration } from "@/hooks/usePushTokenRegistration";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Index from "./pages/Index";
 import ProviderSelection from "./pages/ProviderSelection";
@@ -95,6 +96,7 @@ const AppContent = () => {
   useEdgeToEdge();
   useKeyboardInsets(); // Fix Android 15+ keyboard navigation bar issue
   useAutoOnlineRedirect(); // Auto-redirect to online mode when connectivity is restored
+  usePushTokenRegistration(); // Register FCM token for admin push notifications
   const { showExitDialog, handleExitApp, handleCancelExit } = useAndroidBackButton();
   
   // Remove anti-flash style AFTER React has fully rendered
