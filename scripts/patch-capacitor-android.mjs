@@ -73,9 +73,13 @@ public class MainActivity extends BridgeActivity {
     private ConnectivityManager.NetworkCallback networkCallback;
     private volatile Boolean lastOnline = null;
     private FrameLayout splashOverlay = null;
+    private View platformSplashView = null;
+    private Runnable removePlatformSplash = null;
     private TextView startupRecovery = null;
     private volatile boolean splashDismissed = false;
     private volatile boolean onlineAtStart = false;
+    private boolean startupLoadStarted = false;
+    private int startupDecision = 0;
     private int startupAttempt = 0;
     private final Handler startupHandler = new Handler(Looper.getMainLooper());
     private static final long STARTUP_RECOVERY_MS = 6500L;
@@ -91,23 +95,22 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = bridge.getWebView();
         webView.setBackgroundColor(Color.parseColor("#008000"));
-        onlineAtStart = isValidatedOnline();
-        // Shared brand artwork. The Android system icon, native overlay
-        // and online website splash use the same centered logo and green.
-        // Keep the overlay above the WebView until the next intended screen has painted.
-        splashOverlay = new FrameLayout(this);
-        splashOverlay.setBackgroundColor(Color.parseColor("#008000"));
-        splashOverlay.setClickable(true);
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.startup_logo);
-        mark.setScaleType(ImageView.ScaleType.FIT_XY);
-        mark.setContentDescription("Al-Islaam Data");
-        FrameLayout.LayoutParams markParams = new FrameLayout.LayoutParams(
-            dp(288), dp(288), Gravity.CENTER);
-        splashOverlay.addView(mark, markParams);
-        ((ViewGroup) findViewById(android.R.id.content)).addView(splashOverlay,
-            new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Android 12+ already presents a branded system splash. Keep that
+        // actual view until the first intended WebView screen is ready.
+        // Never add a second branded native overlay on these devices.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            getSplashScreen().setOnExitAnimationListener(splash -> {
+                if (splashDismissed || startupRecovery != null || isDestroyed()) {
+                    splash.remove();
+                } else {
+                    platformSplashView = splash;
+                    removePlatformSplash = splash::remove;
+                }
+            });
+        } else {
+            // Pre-Android 12 has no mandatory branded system splash.
+            createLegacySplash();
+        }
 
         // BridgeActivity may have scheduled the remote URL in super.onCreate.
         // Cancel that early request so every initial document goes through
@@ -153,6 +156,7 @@ public class MainActivity extends BridgeActivity {
                     // and never an "Internet ma jiro" page.
                     fallbackShown = true;
                     forceOffline = true;
+                    onlineAtStart = false;
                     view.loadUrl(LIVE_URL);
                 }
             }
@@ -161,7 +165,8 @@ public class MainActivity extends BridgeActivity {
             public void onPageCommitVisible(WebView view, String url) { injectGreen(view); }
             public void onPageFinished(WebView view, String url) {
                 injectGreen(view);
-                if (lastOnline != null) pushConnectivityToPage(view, lastOnline);
+                if (lastOnline != null) pushConnectivityToPage(view,
+                    splashDismissed ? lastOnline : onlineAtStart && lastOnline);
                 // Cache refresh starts only after the first usable screen
                 // has painted, not while the launch is still in progress.
                 if (splashDismissed) refreshWhenScreenReady(view, 0);
@@ -179,9 +184,51 @@ public class MainActivity extends BridgeActivity {
             }
         });
         registerConnectivityCallback();
-        applyConnectivity(isValidatedOnline(), true);
-        watchForFirstPaint(webView);
-        webView.loadUrl(LIVE_URL);
+        beginStartup(webView);
+    }
+
+    // Do not classify a data-on/no-internet phone as online based on stale
+    // Android validation. Offline starts instantly from the cache. When
+    // Android reports Internet, allow the online web splash only after a
+    // short, real reachability check to the app host. The deadline is hard.
+    private void beginStartup(final WebView view) {
+        final int decision = ++startupDecision;
+        ++startupAttempt;
+        startupHandler.removeCallbacksAndMessages(null);
+        startupLoadStarted = false;
+        onlineAtStart = false;
+        if (!isValidatedOnline()) {
+            startWithMode(view, decision, false);
+            return;
+        }
+        startupHandler.postDelayed(() -> startWithMode(view, decision, false), 1200);
+        new Thread(() -> {
+            boolean reachable = false;
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(LIVE_URL).openConnection();
+                connection.setRequestMethod("HEAD");
+                connection.setConnectTimeout(750);
+                connection.setReadTimeout(750);
+                connection.setInstanceFollowRedirects(false);
+                int code = connection.getResponseCode();
+                reachable = code >= 200 && code < 400;
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final boolean online = reachable;
+            runOnUiThread(() -> startWithMode(view, decision, online));
+        }, "al-islaam-startup-check").start();
+    }
+
+    private void startWithMode(final WebView view, int decision, boolean online) {
+        if (isDestroyed() || decision != startupDecision || startupLoadStarted) return;
+        startupLoadStarted = true;
+        onlineAtStart = online && isValidatedOnline();
+        lastOnline = onlineAtStart;
+        watchForFirstPaint(view);
+        view.loadUrl(LIVE_URL);
     }
 
     // Real internet, not just data/wifi switched on: Android VALIDATED means
@@ -224,6 +271,13 @@ public class MainActivity extends BridgeActivity {
             if (bridge == null || bridge.getWebView() == null) return;
             WebView webView = bridge.getWebView();
             webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            if (!splashDismissed) {
+                // Once startup becomes offline it must stay on the native
+                // to Home path, even if connectivity flaps during opening.
+                if (!online) onlineAtStart = false;
+                if (startupLoadStarted) pushConnectivityToPage(webView, onlineAtStart && online);
+                return;
+            }
             if (online && (fallbackShown || forceOffline)) {
                 fallbackShown = false;
                 forceOffline = false;
@@ -250,6 +304,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         startupHandler.removeCallbacksAndMessages(null);
+        releasePlatformSplash();
         try {
             if (connectivityManager != null && networkCallback != null) {
                 connectivityManager.unregisterNetworkCallback(networkCallback);
@@ -258,6 +313,31 @@ public class MainActivity extends BridgeActivity {
         super.onDestroy();
     }
 
+
+    // Only pre-Android 12, or the exceptional startup recovery screen.
+    private void createLegacySplash() {
+        if (splashOverlay != null) return;
+        splashOverlay = new FrameLayout(this);
+        splashOverlay.setBackgroundColor(Color.parseColor("#008000"));
+        splashOverlay.setClickable(true);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.startup_logo);
+        mark.setScaleType(ImageView.ScaleType.FIT_XY);
+        mark.setContentDescription("Al-Islaam Data");
+        FrameLayout.LayoutParams markParams = new FrameLayout.LayoutParams(
+            dp(288), dp(288), Gravity.CENTER);
+        splashOverlay.addView(mark, markParams);
+        ((ViewGroup) findViewById(android.R.id.content)).addView(splashOverlay,
+            new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void releasePlatformSplash() {
+        Runnable remove = removePlatformSplash;
+        removePlatformSplash = null;
+        platformSplashView = null;
+        if (remove != null) remove.run();
+    }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -305,7 +385,12 @@ public class MainActivity extends BridgeActivity {
                     // fading. This avoids a blank WebView frame on handoff.
                     view.postVisualStateCallback(attempt, new WebView.VisualStateCallback() {
                         @Override public void onComplete(long requestId) {
-                            if (attempt == startupAttempt && !isDestroyed()) dismissSplash(view);
+                            if (attempt != startupAttempt || isDestroyed()) return;
+                            if (webSplash && (!onlineAtStart || !isValidatedOnline())) {
+                                startupHandler.postDelayed(tick[0], 60);
+                                return;
+                            }
+                            dismissSplash(view);
                         }
                     });
                 } else {
@@ -319,7 +404,11 @@ public class MainActivity extends BridgeActivity {
     // Only shown on exceptional startup failure. No indefinite loading;
     // a user can retry while the normal readiness check continues.
     private void showStartupRecovery(final WebView view) {
-        if (splashOverlay == null || startupRecovery != null) return;
+        if (startupRecovery != null) return;
+        // Exceptional failure only: expose a usable retry surface instead
+        // of holding the system splash indefinitely.
+        createLegacySplash();
+        releasePlatformSplash();
         TextView retry = new TextView(this);
         retry.setText("App-ku weli ma furmin. Isku day mar kale");
         retry.setTextColor(Color.WHITE);
@@ -336,12 +425,10 @@ public class MainActivity extends BridgeActivity {
         retry.setOnClickListener(v -> {
             splashOverlay.removeView(retry);
             startupRecovery = null;
-            onlineAtStart = isValidatedOnline();
             fallbackShown = false;
             forceOffline = false;
             view.stopLoading();
-            watchForFirstPaint(view);
-            view.loadUrl(LIVE_URL);
+            beginStartup(view);
         });
     }
 
@@ -350,16 +437,29 @@ public class MainActivity extends BridgeActivity {
         splashDismissed = true;
         startupHandler.removeCallbacksAndMessages(null);
         FrameLayout overlay = splashOverlay;
-        if (overlay == null) return;
-        view.postOnAnimation(() -> overlay.animate()
-            .alpha(0f).setDuration(160).withEndAction(() -> {
-                if (overlay.getParent() != null) {
-                    ((ViewGroup) overlay.getParent()).removeView(overlay);
-                }
-                splashOverlay = null;
-                startupRecovery = null;
+        View platform = platformSplashView;
+        if (platform != null) {
+            // Fade the actual Android system splash, directly into the
+            // prepared Home (offline) or styled web splash (online).
+            platform.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+                releasePlatformSplash();
                 refreshWhenScreenReady(view, 0);
-            }).start());
+            }).start();
+        } else if (overlay != null) {
+            view.postOnAnimation(() -> overlay.animate()
+                .alpha(0f).setDuration(160).withEndAction(() -> {
+                    if (overlay.getParent() != null) {
+                        ((ViewGroup) overlay.getParent()).removeView(overlay);
+                    }
+                    splashOverlay = null;
+                    startupRecovery = null;
+                    refreshWhenScreenReady(view, 0);
+                }).start());
+        } else {
+            // A warm recreation may not have a starting-window view.
+            // The exit listener removes it immediately if it arrives late.
+            refreshWhenScreenReady(view, 0);
+        }
     }
 
     private void refreshWhenScreenReady(final WebView view, final int checks) {
@@ -403,7 +503,7 @@ public class MainActivity extends BridgeActivity {
             }
             if (bytes == null) return null;
             String html = new String(bytes, StandardCharsets.UTF_8);
-            boolean online = isValidatedOnline() && !forceOffline;
+            boolean online = (splashDismissed || onlineAtStart) && isValidatedOnline() && !forceOffline;
             String css = "html,body{background:#008000}"
                 + "div.fixed.inset-0.z-50:has(>img.animate-pulse){background:#008000!important}"
                 + "div.fixed.inset-0.z-50>img.animate-pulse{position:absolute!important;top:50%;left:50%;transform:translate(-50%,-50%);width:200px!important;height:200px!important;animation:none!important;border-radius:0!important;content:url(https://alislaam.app/__native_startup_logo.png)}"
@@ -414,10 +514,16 @@ public class MainActivity extends BridgeActivity {
                 + "div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin::before{content:'';display:block;width:42%;height:100%;background:#fff;border-radius:inherit;animation:alIslaamStartupProgress 1.2s ease-in-out infinite}"
                 + "@keyframes alIslaamStartupProgress{0%{transform:translateX(-100%)}100%{transform:translateX(240%)}}"
                 + "@media(prefers-reduced-motion:reduce){div.fixed.inset-0.z-50:has(>img.animate-pulse)>div.animate-spin::before{animation:none;transform:translateX(70%)}}";
+            if (!splashDismissed && (!onlineAtStart || !online)) {
+                // Defense in depth for older cached website bundles: even
+                // if their startup flag is ignored, their splash is never
+                // visible on an offline launch.
+                css += "div.fixed.inset-0.z-50:has(>img.animate-pulse){visibility:hidden!important;pointer-events:none!important}";
+            }
             String inject = "<link rel='preload' as='image' href='https://alislaam.app/__native_startup_logo.png'><style>" + css + "</style><script>"
                 + "window.__AL_ISLAAM_ONLINE__=" + online + ";"
                 + "try{sessionStorage.setItem('connectivity_status','" + online + "');}catch(e){}";
-            if (!onlineAtStart || !online) {
+            if (!splashDismissed && (!onlineAtStart || !online)) {
                 // Offline launch skips the web splash, without bypassing auth.
                 inject += "try{sessionStorage.setItem('appInitialized','true');}catch(e){}";
             } else if (!splashDismissed) {
@@ -756,12 +862,24 @@ wf(join(resDir, 'values-v31/styles.xml'), `<?xml version="1.0" encoding="utf-8"?
 </resources>
 `);
 console.log('values-v31 green splash written');
-// Lighten: drop unused Keyboard plugin from native build
+// The Activity owns splash presentation. Remove Capacitor's separate
+// splash plugin (and the unused keyboard plugin) from the generated project
+// so it cannot install its own exit listener or show another native view.
 for (const f of ['android/capacitor.settings.gradle', 'android/app/build.gradle', 'android/app/capacitor.build.gradle']) {
   if (!ex(join(root, f))) continue;
   let s = rf(join(root, f), 'utf8');
-  const out = s.split('\n').filter((l) => !l.includes('capacitor-keyboard')).join('\n');
-  if (out !== s) { wf(join(root, f), out); console.log('removed keyboard plugin from', f); }
+  const out = s.split('\n').filter((l) => !l.includes('capacitor-keyboard') && !l.includes('capacitor-splash-screen')).join('\n');
+  if (out !== s) { wf(join(root, f), out); console.log('removed redundant native plugins from', f); }
+}
+{
+  const plugins = join(root, 'android/app/src/main/assets/capacitor.plugins.json');
+  if (ex(plugins)) {
+    const entries = JSON.parse(rf(plugins, 'utf8'));
+    if (Array.isArray(entries)) {
+      const keep = entries.filter((p) => !/splashscreen|splash-screen|capacitor-keyboard/i.test(JSON.stringify(p)));
+      wf(plugins, JSON.stringify(keep, null, 2));
+    }
+  }
 }
 // Lighten 100% (function unchanged):
 // Root cause of the 4.8MB APK: without signing secrets the workflow builds
